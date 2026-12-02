@@ -26,6 +26,7 @@ bool app_request_update(void)
 #if H723_WITH_BOOTLOADER
     BOOT_FLAG->magic     = BOOT_FLAG_MAGIC;
     BOOT_FLAG->magic_inv = ~BOOT_FLAG_MAGIC;
+    SCB_CleanDCache();          /* SRAM4 cache'li: bayrak reset'ten önce RAM'e yazılmalı */
     __DSB();
     NVIC_SystemReset();
     return true;

@@ -98,20 +98,27 @@ void *_sbrk(ptrdiff_t incr)
     return prev;
 }
 
-/** @brief newlib malloc kilidi: zamanlayıcıyı askıya alır (task'lar arası güvenlik). */
+/**
+ * @brief newlib malloc kilidi: zamanlayıcıyı askıya alır (task'lar arası güvenlik).
+ *        İç içe çağrılabilir (malloc içinden malloc); FreeRTOS askıya almayı sayar.
+ *
+ * Not: Koşul "zamanlayıcı başlatıldı mı" olmalıdır. "Çalışıyor mu" denetimi,
+ * askıya aldıktan sonra unlock'ta hiç sağlanmaz ve zamanlayıcı askıda kalır
+ * (kartta script çalıştırınca queue.c assert'i bu yüzden oluşuyordu).
+ */
 void __malloc_lock(struct _reent *r)
 {
     (void)r;
-    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+    if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED) {
         vTaskSuspendAll();
     }
 }
 
-/** @brief newlib malloc kilidini bırakır. */
+/** @brief newlib malloc kilidini bırakır (__malloc_lock ile birebir eşleşir). */
 void __malloc_unlock(struct _reent *r)
 {
     (void)r;
-    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+    if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED) {
         (void)xTaskResumeAll();
     }
 }

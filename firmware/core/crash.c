@@ -99,6 +99,7 @@ void crash_fatal(crash_kind_t kind, const uint32_t *frame, const char *where, in
     print_record(&s_rec, "HATA");
     raw_puts("*** Sistem yeniden başlatılıyor...\n");
     for (volatile uint32_t i = 0; i < 2000000U; i++) { }   /* UART boşalsın */
+    SCB_CleanDCache();          /* SRAM4 cache'li: kayıt reset'ten önce RAM'e yazılmalı */
     NVIC_SystemReset();
     for (;;) { }
 }
