@@ -347,6 +347,20 @@ int pm_write(uint32_t port, uint32_t pin, pm_owner_t owner, bool level)
     return PM_OK;
 }
 
+/** @brief ODR'deki duruma göre pini ters çevirir. */
+int pm_toggle(uint32_t port, uint32_t pin, pm_owner_t owner)
+{
+    if (!valid(port, pin)) {
+        return PM_ERR_ARG;
+    }
+    if (pm_owner(port, pin) != owner) {
+        return PM_ERR_NOT_OWNER;
+    }
+    const bool high = ((k_ports[port]->ODR >> pin) & 1U) != 0U;
+    k_ports[port]->BSRR = high ? (1UL << (pin + 16U)) : (1UL << pin);
+    return PM_OK;
+}
+
 /** @brief IDR'den okuma. */
 int pm_read(uint32_t port, uint32_t pin, pm_owner_t owner)
 {

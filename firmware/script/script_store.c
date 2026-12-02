@@ -15,7 +15,7 @@
 #include "sys/clock.h"
 #include "sys/storage.h"
 
-#define META_MAGIC  0x3354454DUL     /* "MET3" */
+#define META_MAGIC  0x3454454DUL     /* "MET4" (Lua) */
 #define KEY_MAX     32
 
 static SemaphoreHandle_t s_mutex;
@@ -265,6 +265,7 @@ app_err_t script_store_save(int32_t id, const char *name, const char *desc,
     strcpy(meta.name, name);
     strcpy(meta.desc, desc);
     meta.autorun = autorun;
+    meta.src_size = (uint32_t)src_len;
     meta.updated = clock_now();
 
     make_key(key, meta.id, "src");
@@ -279,57 +280,6 @@ app_err_t script_store_save(int32_t id, const char *name, const char *desc,
     return err;
 }
 
-/** @brief Başlıktan modül türü. */
-script_bin_t script_bin_detect(const uint8_t *data, size_t len)
-{
-    if (len < 8U || data[0] != 0x00 || data[1] != 0x61) {
-        return SCRIPT_BIN_NONE;
-    }
-    if (data[2] == 0x73 && data[3] == 0x6D) {
-        return SCRIPT_BIN_WASM;       /* \0asm */
-    }
-    if (data[2] == 0x6F && data[3] == 0x74) {
-        return SCRIPT_BIN_AOT;        /* \0aot */
-    }
-    return SCRIPT_BIN_NONE;
-}
-
-/** @brief Tür adı. */
-const char *script_bin_name(uint8_t type)
-{
-    return type == SCRIPT_BIN_AOT ? "aot" : "wasm";
-}
-
-/** @brief Modülü kaydeder ve meta'yı günceller. */
-app_err_t script_store_set_bin(int32_t id, const uint8_t *data, size_t len)
-{
-    const script_bin_t type = script_bin_detect(data, len);
-    script_meta_t meta;
-    char key[KEY_MAX];
-    app_err_t err = APP_OK;
-
-    if (len > SCRIPT_BIN_MAX) {
-        return APP_ERR(413, "Modül 32 KB sınırını aşıyor");
-    }
-    if (type == SCRIPT_BIN_NONE) {
-        return APP_ERR(400, "Geçersiz dosya: WASM/AOT başlığı yok");
-    }
-    xSemaphoreTake(s_mutex, portMAX_DELAY);
-    if (!read_meta(id, &meta)) {
-        err = APP_ERR(404, "Script bulunamadı");
-    } else {
-        make_key(key, id, "bin");
-        meta.bin_type = (uint8_t)type;
-        meta.bin_size = (uint32_t)len;
-        meta.updated  = clock_now();
-        if (storage_write(key, data, len) != STORAGE_OK || !write_meta(&meta)) {
-            err = APP_ERR(507, "Depolama dolu veya yazma hatası");
-        }
-    }
-    xSemaphoreGive(s_mutex);
-    return err;
-}
-
 /** @brief Script'i siler (önce meta: yarım kalırsa liste dışında kalır). */
 app_err_t script_store_delete(int32_t id)
 {
@@ -341,7 +291,7 @@ app_err_t script_store_delete(int32_t id)
     if (!read_meta(id, &meta)) {
         err = APP_ERR(404, "Script bulunamadı");
     } else {
-        static const char *const exts[] = { "meta", "src", "bin" };
+        static const char *const exts[] = { "meta", "src", "bin" };   /* "bin": eski sürümden kalan */
         for (size_t i = 0; i < 3U; i++) {
             make_key(key, id, exts[i]);
             if (storage_delete(key) != STORAGE_OK) {
@@ -360,15 +310,4 @@ int script_store_read_src(int32_t id, size_t offset, char *buf, size_t len)
 
     make_key(key, id, "src");
     return storage_read_part(key, offset, buf, len);
-}
-
-/** @brief Modülü okur. */
-int script_store_read_bin(int32_t id, uint8_t *buf, size_t cap)
-{
-    char key[KEY_MAX];
-    int n;
-
-    make_key(key, id, "bin");
-    n = storage_read(key, buf, cap);
-    return (n > (int)cap) ? STORAGE_ERROR : n;
 }

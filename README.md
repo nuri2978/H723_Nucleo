@@ -1,14 +1,14 @@
-# NUCLEO-H723ZG Web Konsolu + WASM Script Motoru
+# NUCLEO-H723ZG Web Konsolu + Lua Script Motoru
 
 STM32H723ZG (Cortex-M7) için FreeRTOS + lwIP tabanlı firmware. Ethernet üzerinden
 gzip'li bir web arayüzü (`web/index.html`) ve JSON REST API sunar. PC'de
-WebAssembly'ye derlenen script'leri (WAMR) kart üzerinde çalıştırır.
+Web editörüne yazılan Lua script'lerini kart üzerinde doğrudan çalıştırır.
 
 **Özellikler**
 
 - Web arayüzü ve REST API: oturum, RBAC, kullanıcılar, roller, script'ler, ağ
 - UART terminali: web ile aynı kullanıcı veritabanını ve yetkileri kullanır
-- WASM script motoru: `.wasm` (interpreter) ve `.aot` (native) modüller, pin yöneticisi
+- Lua 5.4 script motoru: editöre yazılan kod derleme adımı olmadan çalışır; pin yöneticisi
 - Kalıcı depolama: dahili flash'ta FlashDB KVDB
 - Güvenli ağ ayarı uygulama (60 sn rollback) ve DHCP yedeği
 - B1 butonu ile fabrika ayarlarına dönüş
@@ -28,8 +28,6 @@ Varsayılan adres: **`http://192.168.10.50/`**
 | CMake | 3.22+ | |
 | Ninja | herhangi | |
 | Python | 3.8+ | `tools/html2c.py` |
-| clang + wasm-ld | 15+ | yalnızca script derlemek için (18 ile test edildi) |
-| wamrc | WAMR 2.4.4 | yalnızca `.aot` üretmek için (isteğe bağlı) |
 
 ### Adımlar
 
@@ -93,7 +91,7 @@ cmake --build build/host && ctest --test-dir build/host --output-on-failure
 | `util` | JSON yazıcı/okuyucu, IP/MAC biçimleri, zaman dönüşümü, ağ doğrulama kuralları |
 | `crypto` | SHA-256 (FIPS), HMAC (RFC 4231), PBKDF2-HMAC-SHA256 test vektörleri |
 | `ymodem` | YMODEM alıcısı tepkisel bir gönderici simülatörüyle: bozuk blokta NAK ve yeniden gönderim, çift EOT, boyut reddi, zaman aşımı; CRC-32/CRC-16 vektörleri |
-| `script` | PC'de WAMR + `script_natives.c` + gerçek `.wasm` modüller: pin claim/izin listesi, "pin not claimed", "stopped", dönüş değeri, 64 KB bellek sınırı |
+| `lua` | Gerçek Lua çekirdeği + `lua_api.c`: örnek script'ler (`script/*.lua`), API'siz sonsuz döngünün durdurulması, satır numaralı hatalar, izin listesi reddi, bellek sınırı, kapalı dosya/bytecode yükleyicileri |
 
 ---
 
@@ -143,52 +141,54 @@ Menüde şu tuşlar kullanılır:
 
 ---
 
-## 3. Script'ler
+## 3. Script'ler (Lua)
 
-Script'ler C (ya da Rust/AssemblyScript) ile yazılır ve **PC'de** derlenir.
-API: [`script/h723.h`](script/h723.h). Örnek: [`script/blink.c`](script/blink.c).
+Script'ler **Lua 5.4** ile doğrudan web arayüzündeki editöre yazılır. Ayrı bir
+derleme adımı yoktur: **▶ Çalıştır** kodu önce kaydeder, kart da derleyip
+çalıştırır. Sözdizimi hataları satır numarasıyla toast olarak, çalışma anı
+hataları ve `print` çıktıları alttaki konsolda görünür.
 
-```bash
-cd script
-./build.sh blink.c      # -> blink.wasm (wamrc PATH'teyse blink.aot da üretilir)
+```lua
+-- LD2 (sarı LED) 500 ms'de bir yanıp söner
+local led = "PE1"
+assert(pin_claim(led))
+pin_mode(led, OUTPUT)
+while true do
+    pin_toggle(led)
+    delay_ms(500)
+end
 ```
 
-Ardından web arayüzünde **Scriptler → .wasm / .aot yükle → Kaydet → Çalıştır**.
+Örnekler: [`script/led_toggle.lua`](script/led_toggle.lua),
+[`script/button_toggle.lua`](script/button_toggle.lua), [`script/blink.lua`](script/blink.lua).
+
+### Fonksiyonlar
+
+Pin `"PB14"` biçiminde ya da `PORT_B, 14` olarak verilebilir.
+
+| Fonksiyon | Açıklama |
+|---|---|
+| `pin_claim(pin)` | Pini sahiplenir → `true` ya da `false, "sebep"` (izin listesinde değil / başka sahipte) |
+| `pin_mode(pin, mod)` | `INPUT`, `OUTPUT`, `INPUT_PULLUP`, `INPUT_PULLDOWN` |
+| `pin_write(pin, v)` | `0`/`1` ya da `false`/`true` (BSRR) |
+| `pin_toggle(pin)` | Çıkışı ters çevirir |
+| `pin_read(pin)` | `0` ya da `1` (IDR) |
+| `pin_release(pin)` | Pini eski yapılandırmasına döndürür |
+| `delay_ms(ms)` | Bekler (10 ms dilimlerle; bu sırada Durdur algılanır) |
+| `millis()` | Açılıştan beri ms |
+| `print(...)` | Web konsoluna yazar |
+
+Standart kütüphaneler: `string`, `table`, `math`, `utf8`, `coroutine`.
+Güvenlik için `io`, `os`, `debug`, `package`, `load`, `loadfile`, `dofile` kapalıdır.
 
 ### Kurallar
 
-- Giriş noktası: `__attribute__((export_name("run"))) int32_t run(void)`. 0 normal bitiş, negatif değer hata demektir.
-- Modül en fazla **32 KB** olabilir, linear memory en fazla **64 KB** (1 sayfa). `build.sh` bunu ayarlar.
-- libc yoktur. Yalnızca aşağıdaki host fonksiyonları kullanılabilir.
-
-| Fonksiyon | İmza | Açıklama |
-|---|---|---|
-| `pin_claim(port,pin)` | `(ii)i` | 0 ok, -1 geçersiz, -2 izin listesinde değil, -3 meşgul |
-| `pin_mode(port,pin,mode)` | `(iii)i` | 0 giriş, 1 çıkış PP, 2 giriş pull-up, 3 giriş pull-down |
-| `pin_write(port,pin,val)` | `(iii)` | BSRR ile yazar |
-| `pin_read(port,pin)` | `(ii)i` | IDR'den okur |
-| `pin_release(port,pin)` | `(ii)` | Pini eski yapılandırmasına döndürür |
-| `delay_ms(ms)` | `(i)` | 10 ms dilimlerle bekler, bu sırada durdurma isteğini kontrol eder |
-| `log_str(s)` | `($)` | Web konsoluna bir satır yazar |
-
-Port numaraları: 0=A, 1=B, …, 7=H. Claim edilmemiş bir pine erişen script
-`pin not claimed` exception'ıyla durdurulur. Script nasıl biterse bitsin tüm
-pinleri eski yapılandırmalarına döner.
-
-**Durdurma kooperatiftir.** Her host çağrısında `stop` bayrağı kontrol edilir.
-Hiç host fonksiyonu çağırmayan bir sonsuz döngü durdurulamaz; ScriptTask en
-düşük öncelikte çalıştığı için sistemi kilitlemez, ama yeni bir script başlatmak
-için kartın yeniden başlatılması gerekir.
-
-### AOT (`wamrc`)
-
-`wamrc`, WAMR deposundaki `wamr-compiler` dizininden derlenir (LLVM gerekir;
-bkz. WAMR belgeleri). Firmware **hard-float ABI** ile derlendiği için AOT
-modülleri `--target-abi=eabihf` ile üretilmelidir:
-
-```bash
-wamrc --target=thumbv7em --cpu=cortex-m7 --target-abi=eabihf -o blink.aot blink.wasm
-```
+- Claim edilmemiş bir pine erişen script `pin not claimed: PB14` hatasıyla durur.
+- Script nasıl biterse bitsin tüm pinler eski yapılandırmalarına döner.
+- **Durdur** her API çağrısında ve her 1000 Lua komutunda kontrol edilir; API çağırmayan sonsuz döngüler de durdurulur.
+- Script'in belleği **96 KB** ile sınırlıdır. Aşılırsa script `bellek sınırı aşıldı` mesajıyla durur, sistem etkilenmez.
+- Kaynak kod en fazla 16 KB, en fazla 8 script saklanır. Aynı anda tek script çalışır.
+- Script bir tamsayı döndürürse (`return -1`) konsola `bitti (dönüş -1)` yazılır; negatif değer hata olarak gösterilir.
 
 ### Pin izin listesi
 
@@ -311,13 +311,17 @@ H723 tek bankalıdır. Silme ve yazma sırasında flash'tan okuma (kod dahil) be
 - Açılışta gerçek süre ölçülüp loglanır (`userdb: PBKDF2 30000 iterasyon ~N ms`). Hedef 100–300 ms; gerekirse `PBKDF2_ITERATIONS` değeriyle ayarlayın.
 - Karşılaştırma sabit zamanlıdır. Kullanıcı yoksa da PBKDF2 çalışır, böylece kullanıcı adı yanıt süresinden tahmin edilemez.
 
-### WAMR
+### Script motoru: Lua 5.4
 
-- Sürüm 2.4.4: interpreter + fast interpreter + AOT. libc-builtin ve WASI kapalı.
-- Kendi FreeRTOS platform katmanı: `port/wamr/`.
-- Hedef `THUMBV7EM_VFP`. Prompttaki `THUMBV7EM` ile aynı mimari; firmware hard-float derlendiği için VFP çağrı kuralı gerekiyor.
-- 128 KB'lık havuz ve 32 KB'lık modül buffer'ı AXI SRAM'de durur. AOT kodu da buradan çalışır; yüklemeden sonra I-cache geçersiz kılınır.
-- WAMR'ın "shrunk memory" özelliği sayfa boyutunu değiştirebildiği için 64 KB sınırı bayt olarak denetlenir.
+İlk tasarımda script'ler PC'de WebAssembly'ye derlenip WAMR ile çalışıyordu.
+Editöre yazılan kodun doğrudan çalışması istendiği için kartta yorumlayıcı
+gerekti ve Lua seçildi; WAMR ve `.wasm`/`.aot` yükleme kaldırıldı.
+
+- Yalnızca Lua çekirdeği ve güvenli kütüphaneler derlenir (~100 KB flash).
+- Kaynak kod flash'tan 256 baytlık parçalarla okunup derlenir; ayrı bir kaynak buffer'ı yoktur.
+- Lua belleği newlib `malloc` üzerinden AXI SRAM'deki 128 KB'lık heap'ten gelir; script başına 96 KB sınır muhasebesi `lua_api.c`'dedir. `malloc` task'lar arası kilitlidir.
+- C özyineleme derinliği `LUAI_MAXCCALLS = 40` ile sınırlıdır (ScriptTask stack'i 20 KB).
+- Hash tohumu donanım RNG'sinden gelir.
 
 ---
 
@@ -329,7 +333,7 @@ H723 tek bankalıdır. Silme ve yazma sırasında flash'tan okuma (kod dahil) be
 | Flash sektör 1–4 | 0x08020000 | 512 KB | Uygulama (~300 KB kullanılıyor) |
 | Flash sektör 5–7 | 0x080A0000 | 384 KB | FlashDB |
 | DTCM | 0x20000000 | 128 KB | FreeRTOS heap 96 KB (task stack'leri), script log halkası, MSP |
-| AXI SRAM | 0x24000000 | 320 KB | .data/.bss, lwIP heap, WAMR havuzu 128 KB, modül buffer'ı 32 KB, HTTP buffer'ları |
+| AXI SRAM | 0x24000000 | 320 KB | .data/.bss, lwIP heap, Lua heap'i 128 KB, HTTP buffer'ları |
 | D2 SRAM1/2 | 0x30000000 | 32 KB | ETH DMA descriptor + RX buffer (MPU ile cache'siz) |
 | ITCM | 0x00000000 | 64 KB | Flash sürücüsünün kritik döngüleri |
 | SRAM4 | 0x38000000 | 8 B | Bootloader güncelleme bayrağı (reset'te korunur) |
@@ -346,7 +350,7 @@ H723 tek bankalıdır. Silme ve yazma sırasında flash'tan okuma (kod dahil) be
 | Storage, AppInit (geçici) | 4 | 4 KB / 5 KB |
 | HttpServer, HttpWrk0/1, NetMgr | 3 | 2 KB / 8 KB / 2 KB |
 | Console, Monitor | 2 | 6 KB / 2 KB |
-| Heartbeat, ScriptTask | 1 | 0.5 KB / 16 KB |
+| Heartbeat, ScriptTask | 1 | 0.5 KB / 20 KB |
 
 ## 10. Klasör yapısı
 
@@ -359,13 +363,12 @@ firmware/
   api/      REST uçları
   auth/     kullanıcı DB, oturumlar, yetkiler, brute-force koruması
   gpio/     pin yöneticisi
-  script/   WAMR motoru (ScriptTask), host fonksiyonları, script deposu, log halkası
+  script/   Lua motoru (ScriptTask), Lua API'si, script deposu, log halkası
   sys/      log, terminal, storage, saat (RTC+SNTP), monitor, heartbeat, fabrika ayarı
   util/     JSON yazıcı/okuyucu, SHA-256/PBKDF2, biçimlendirme, doğrulama
 bootloader/       bootloader (bl_main, bl_hw, ymodem) ve linker script'i
 common/           bootloader-uygulama sözleşmesi (app_header.h), CRC32/CRC16
-port/wamr/        WAMR FreeRTOS platform katmanı ve vmlib CMake hedefi
-script/           script API başlığı, blink.c, build.sh
+script/           örnek Lua script'leri
 tools/html2c.py   index.html -> web_index.h
 tools/app_image.py  imaj imzalama (boyut + CRC32), Intel HEX üretme/birleştirme
 tests/host/       PC birim ve entegrasyon testleri
@@ -379,7 +382,7 @@ third_party/      git submodule'leri (sabit sürüm)
 - `debug`, `release` ve `release-bl` preset'leri uyarısız derleniyor.
 - PC testleri geçiyor (bkz. 1. bölüm).
 - İmzalı imaj bağımsız olarak doğrulandı: başlık 0x400'de, CRC32 zlib ile eşleşiyor, SP/PC bootloader'ın kontrol aralıklarında. `h723_fw_app.hex` ve `h723_full.hex` objcopy ile geri okunup bin dosyalarıyla birebir karşılaştırıldı.
-- `blink.c`, clang 18 ile wasm32'ye derlenip WAMR'da çalıştırıldı.
+- Örnek Lua script'leri ve web arayüzünün Scriptler sayfası (mock modunda, gerçek tarayıcıda) denendi.
 
 **Donanımda henüz test edilmeyen**
 
@@ -390,7 +393,7 @@ Bu ortamda kart yoktu. Aşağıdakiler ilk donanım testinde doğrulanmalı:
 - ADC kalibrasyonu
 - Flash silme/yazma ve FlashDB
 - RTC ve SNTP
-- AOT modül çalıştırma
+- Lua script'lerinin kartta çalışması ve 20 KB ScriptTask stack'inin yeterliliği
 - PBKDF2 süresi
 
 **Bilinen eksikler**

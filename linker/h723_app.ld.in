@@ -13,7 +13,7 @@
 ENTRY(Reset_Handler)
 
 _Min_Stack_Size = 0x1000;   /* ISR'lar ve main() öncesi için MSP */
-_Min_Heap_Size  = 0x0800;   /* newlib malloc (kullanılmaması beklenir) */
+_Min_Heap_Size  = 0x20000;  /* newlib malloc: Lua script heap'i (128 KB) */
 
 MEMORY
 {

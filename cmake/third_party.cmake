@@ -82,3 +82,17 @@ target_compile_options(flashdb PRIVATE -w)
 # --- jsmn (başlık dosyası JSON ayrıştırıcı) -------------------------------------
 add_library(jsmn INTERFACE)
 target_include_directories(jsmn INTERFACE ${TP}/jsmn)
+
+# --- Lua 5.4 (yalnızca çekirdek + güvenli kütüphaneler; io/os/debug/package yok) ---
+set(LUA_DIR ${TP}/lua)
+set(LUA_CORE lapi lcode lctype ldebug ldo ldump lfunc lgc llex lmem lobject lopcodes
+             lparser lstate lstring ltable ltm lundump lvm lzio
+             lauxlib lbaselib lcorolib lmathlib lstrlib ltablib lutf8lib)
+set(LUA_SRCS)
+foreach(f ${LUA_CORE})
+    list(APPEND LUA_SRCS ${LUA_DIR}/${f}.c)
+endforeach()
+add_library(lua STATIC ${LUA_SRCS})
+target_include_directories(lua PUBLIC ${LUA_DIR})
+target_link_libraries(lua PUBLIC m)
+target_compile_options(lua PRIVATE -w -include ${CMAKE_SOURCE_DIR}/firmware/script/lua_port.h)

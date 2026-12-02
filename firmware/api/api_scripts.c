@@ -1,6 +1,6 @@
 /**
  * @file    api_scripts.c
- * @brief   Script uçları: liste, detay, kaydet, modül yükle, sil, çalıştır, durdur, durum.
+ * @brief   Script uçları: liste, detay, kaydet, sil, çalıştır, durdur, durum.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -40,15 +40,7 @@ static void write_meta_fields(json_writer_t *w, const script_meta_t *m)
     jw_kv_str(w, "name", m->name);
     jw_kv_str(w, "desc", m->desc);
     jw_kv_bool(w, "autorun", m->autorun);
-    jw_key(w, "bin");
-    if (m->bin_type == SCRIPT_BIN_NONE) {
-        jw_null(w);
-    } else {
-        jw_obj_begin(w);
-        jw_kv_str(w, "type", script_bin_name(m->bin_type));
-        jw_kv_int(w, "size", m->bin_size);
-        jw_obj_end(w);
-    }
+    jw_kv_int(w, "size", m->src_size);
     jw_kv_str(w, "updated", updated);
 }
 
@@ -172,24 +164,6 @@ void api_scripts_save(http_request_t *req, http_response_t *res)
     jw_obj_begin(&w);
     jw_kv_int(&w, "id", out_id);
     jw_obj_end(&w);
-}
-
-/**
- * @brief PUT /api/scripts/{id}/bin (application/octet-stream, <= 32 KB)
- */
-void api_scripts_put_bin(http_request_t *req, http_response_t *res)
-{
-    int32_t id;
-
-    if (!param_id(req, &id)) {
-        http_send_error(res, 404, "Bulunamadı");
-        return;
-    }
-    if (req->body == NULL || req->body_len == 0U) {
-        http_send_error(res, 400, "Boş modül");
-        return;
-    }
-    api_send_err(res, script_store_set_bin(id, req->body, req->body_len));
 }
 
 /**

@@ -31,8 +31,7 @@ static bool list_cb(const script_meta_t *m, void *ctx)
 {
     const script_status_t *st = ctx;
 
-    console_printf("%3ld  %-24s %-5s %6lu B %s%s\n", (long)m->id, m->name,
-                   m->bin_type ? script_bin_name(m->bin_type) : "-", (unsigned long)m->bin_size,
+    console_printf("%3ld  %-24s %6lu B %s%s\n", (long)m->id, m->name, (unsigned long)m->src_size,
                    m->autorun ? "[autorun]" : "", (st->running && st->id == m->id) ? " [çalışıyor]" : "");
     return true;
 }

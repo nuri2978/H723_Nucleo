@@ -1,6 +1,6 @@
 /**
  * @file    script_log.c
- * @brief   Log halkası. DTCM'de durur (AXI SRAM WAMR havuzuna ayrıldı).
+ * @brief   Log halkası. DTCM'de durur (AXI SRAM ağ ve Lua heap'ine ayrıldı).
  */
 #include "script/script_log.h"
 
@@ -21,18 +21,43 @@ void script_log_init(void)
     s_mutex = xSemaphoreCreateMutex();
 }
 
-/** @brief Satırı halkaya yazar (en eskiyi ezer). */
+/**
+ * @brief UTF-8 karakteri bölmeden, en fazla max bayt olacak kesme noktası.
+ */
+static size_t utf8_cut(const char *s, size_t len, size_t max)
+{
+    size_t n = len < max ? len : max;
+
+    while (n > 0U && n < len && ((unsigned char)s[n] & 0xC0U) == 0x80U) {
+        n--;                            /* devam baytının ortasından bölme */
+    }
+    return n;
+}
+
+/**
+ * @brief Metni halkaya yazar (en eskiyi ezer). Uzun metin ve '\n' içeren metin
+ *        birden fazla satıra bölünür.
+ */
 void script_log_add(script_log_class_t cls, const char *text)
 {
-    script_log_line_t *l;
-
     xSemaphoreTake(s_mutex, portMAX_DELAY);
-    s_seq++;
-    l = &s_lines[s_seq % SCRIPT_LOG_LINES];
-    l->seq = s_seq;
-    l->cls = (uint8_t)cls;
-    strncpy(l->text, text, sizeof l->text - 1U);
-    l->text[sizeof l->text - 1U] = '\0';
+    do {
+        const char *nl = strchr(text, '\n');
+        const size_t len = nl != NULL ? (size_t)(nl - text) : strlen(text);
+        const size_t n = utf8_cut(text, len, SCRIPT_LOG_TEXT_MAX - 1U);
+        script_log_line_t *l;
+
+        s_seq++;
+        l = &s_lines[s_seq % SCRIPT_LOG_LINES];
+        l->seq = s_seq;
+        l->cls = (uint8_t)cls;
+        memcpy(l->text, text, n);
+        l->text[n] = '\0';
+        text += n;
+        if (n == len && nl != NULL) {
+            text++;                     /* satır sonunu atla */
+        }
+    } while (*text != '\0');
     xSemaphoreGive(s_mutex);
 }
 

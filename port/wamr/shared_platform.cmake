@@ -1,6 +1,0 @@
-# WAMR platform: STM32H723 + FreeRTOS (yalnızca vmcore)
-set(PLATFORM_SHARED_DIR ${CMAKE_CURRENT_LIST_DIR})
-add_definitions(-DBH_PLATFORM_H723)
-include_directories(${PLATFORM_SHARED_DIR})
-include_directories(${PLATFORM_SHARED_DIR}/../../third_party/wasm-micro-runtime/core/shared/platform/include)
-set(PLATFORM_SHARED_SOURCE ${PLATFORM_SHARED_DIR}/h723_platform.c)

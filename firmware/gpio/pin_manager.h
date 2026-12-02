@@ -111,6 +111,9 @@ int pm_mode(uint32_t port, uint32_t pin, pm_owner_t owner, pm_mode_t mode);
 /** @brief Sahip olunan pine yazar (BSRR). */
 int pm_write(uint32_t port, uint32_t pin, pm_owner_t owner, bool level);
 
+/** @brief Sahip olunan çıkış pinini ters çevirir (ODR'ye göre, BSRR ile). */
+int pm_toggle(uint32_t port, uint32_t pin, pm_owner_t owner);
+
 /** @brief Sahip olunan pini okur (IDR). <0 hata. */
 int pm_read(uint32_t port, uint32_t pin, pm_owner_t owner);
 

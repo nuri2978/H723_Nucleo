@@ -93,7 +93,10 @@ tr:last-child td{border-bottom:none}
 .ed textarea{border:none;border-radius:0;resize:none;font:12px/1.5 var(--mono);padding:10px;white-space:pre;overflow:auto;height:100%;tab-size:4}
 .con{background:#07090b;border:1px solid var(--line);border-radius:8px;height:150px;overflow:auto;padding:8px 10px;font:12px/1.5 var(--mono);white-space:pre-wrap}
 .con .e{color:var(--err)}.con .s{color:var(--mut)}
-.binbox{border:1px dashed var(--line);border-radius:8px;padding:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.apihelp{font-size:12px;color:var(--mut);margin-top:8px}
+.apihelp summary{cursor:pointer;color:var(--acc)}
+.apihelp code{font:12px var(--mono);color:var(--text)}
+.apihelp table{margin-top:6px}.apihelp td{padding:3px 8px;white-space:normal}
 .cb{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--text);margin:10px 0 0}
 .cb input{width:auto}
 
@@ -206,15 +209,22 @@ input.bad{border-color:var(--err)}
             <div style="flex:2;min-width:160px"><label style="margin-top:0">Ad</label><input id="sName" maxlength="24" placeholder="blink"></div>
             <div style="flex:3;min-width:180px"><label style="margin-top:0">Açıklama</label><input id="sDesc" maxlength="80"></div>
           </div>
-          <label>Kaynak kod (C / Rust / AssemblyScript — referans için saklanır)</label>
+          <label>Lua kodu (kartta doğrudan çalışır — ▶ Çalıştır önce kaydeder)</label>
           <div class="ed"><div class="gut" id="gut">1</div><textarea id="sSrc" spellcheck="false"></textarea></div>
 
-          <div class="binbox">
-            <div><b style="font-size:13px">Derlenmiş modül</b><div class="mut" style="font-size:12px" id="binInfo">Yok</div></div>
-            <div class="sp"></div>
-            <input type="file" id="binFile" accept=".wasm,.aot" class="hidden">
-            <button id="binPick" data-p="script_edit">.wasm / .aot yükle</button>
-          </div>
+          <details class="apihelp">
+            <summary>Kullanılabilir fonksiyonlar</summary>
+            <table>
+              <tr><td><code>pin_claim("PB14")</code></td><td>Pini sahiplenir → <code>true</code> ya da <code>false, "sebep"</code></td></tr>
+              <tr><td><code>pin_mode(pin, OUTPUT)</code></td><td><code>INPUT</code>, <code>OUTPUT</code>, <code>INPUT_PULLUP</code>, <code>INPUT_PULLDOWN</code></td></tr>
+              <tr><td><code>pin_write(pin, 1)</code> · <code>pin_toggle(pin)</code></td><td>Çıkışa yaz / ters çevir</td></tr>
+              <tr><td><code>pin_read(pin)</code></td><td>0 ya da 1</td></tr>
+              <tr><td><code>pin_release(pin)</code></td><td>Pini bırakır (script bitince hepsi otomatik bırakılır)</td></tr>
+              <tr><td><code>delay_ms(500)</code> · <code>millis()</code></td><td>Bekle / açılıştan beri ms</td></tr>
+              <tr><td><code>print(...)</code></td><td>Aşağıdaki konsola yazar</td></tr>
+            </table>
+            <div style="margin-top:6px">Pin: <code>"PB14"</code> ya da <code>PORT_B, 14</code>. LED'ler: LD1 <code>PB0</code> (önce terminalde <code>heartbeat stop</code>), LD2 <code>PE1</code>, LD3 <code>PB14</code>; buton B1 <code>PC13</code>.</div>
+          </details>
           <label class="cb"><input type="checkbox" id="sAuto"> Açılışta otomatik çalıştır (autorun)</label>
 
           <div class="row" style="margin-top:14px">
@@ -358,7 +368,6 @@ const real = (() => {
     scripts:()=>req("GET","/scripts"),
     script:id=>req("GET","/scripts/"+id),
     saveScript:s=>req("POST","/scripts",s),
-    uploadBin:(id,buf)=>req("PUT","/scripts/"+id+"/bin",buf,true),
     deleteScript:id=>req("DELETE","/scripts/"+id),
     run:id=>req("POST","/script/run",{id}),
     stop:()=>req("POST","/script/stop"),
@@ -378,28 +387,15 @@ const real = (() => {
 
 /* ===================== MOCK API ===================== */
 const mock = (() => {
-  const BLINK = `#include <stdint.h>
-#define HOST(n) __attribute__((import_module("env"), import_name(n)))
-HOST("pin_claim") int32_t pin_claim(int32_t port, int32_t pin);
-HOST("pin_mode")  int32_t pin_mode(int32_t port, int32_t pin, int32_t mode);
-HOST("pin_write") void    pin_write(int32_t port, int32_t pin, int32_t v);
-HOST("pin_read")  int32_t pin_read(int32_t port, int32_t pin);
-HOST("delay_ms")  void    delay_ms(int32_t ms);
-HOST("log_str")   void    log_str(const char *s);
-
-enum { PORT_A, PORT_B, PORT_C };
-
-__attribute__((export_name("run")))
-int32_t run(void)
-{
-    pin_claim(PORT_B, 14); pin_mode(PORT_B, 14, 1);   /* LD3 */
-    pin_claim(PORT_C, 13); pin_mode(PORT_C, 13, 0);   /* B1  */
-    log_str("blink basladi");
-    for (int s = 0;; s ^= 1) {
-        pin_write(PORT_B, 14, s);
-        delay_ms(pin_read(PORT_C, 13) ? 100 : 500);
-    }
-}`;
+  const BLINK = `-- LD3 (kırmızı) yanıp söner; B1 basılıyken hızlanır
+pin_claim("PB14"); pin_mode("PB14", OUTPUT)
+pin_claim("PC13"); pin_mode("PC13", INPUT)
+print("blink basladi")
+while true do
+  pin_toggle("PB14")
+  delay_ms(pin_read("PC13") == 1 and 100 or 500)
+end
+`;
   const db = {
     users: [
       { name:"admin",    pass:"admin123", role:"admin",    last:"2026-12-02 07:58" },
@@ -412,9 +408,8 @@ int32_t run(void)
       viewer:   ["dash","script_view"]
     },
     scripts: [
-      { id:1, name:"blink",     desc:"LD3 yanıp söner, B1 ile hızlanır", autorun:false, src:BLINK, bin:{type:"wasm",size:412},  updated:"2026-12-02 08:01" },
-      { id:2, name:"relay_seq", desc:"PD0–PD3 röle sırası",              autorun:true,  src:"// röle sıralama\n", bin:{type:"aot",size:1880}, updated:"2026-11-28 14:12" },
-      { id:3, name:"adc_log",   desc:"PA3 ADC değerini 1 sn'de bir yaz", autorun:false, src:"// adc log\n",        bin:null, updated:"2026-11-27 10:40" }
+      { id:1, name:"blink",     desc:"LD3 yanıp söner, B1 ile hızlanır", autorun:false, src:BLINK, size:BLINK.length, updated:"2026-12-02 08:01" },
+      { id:2, name:"relay_seq", desc:"PD0–PD3 röle sırası",              autorun:true,  src:"-- röle sıralama\n", size:17, updated:"2026-11-28 14:12" }
     ],
     nextId: 4,
     run: { id:null, start:0 },
@@ -479,23 +474,20 @@ int32_t run(void)
       if (db.scripts.some(x => x.name === s.name && x.id !== s.id)) throw new Error("Bu ad zaten var");
       if (s.autorun) db.scripts.forEach(x => x.autorun = false);
       let x = db.scripts.find(z => z.id === s.id);
-      if (!x) { x = { id: db.nextId++, bin: null }; db.scripts.push(x); }
-      Object.assign(x, { name: s.name, desc: s.desc, src: s.src, autorun: s.autorun, updated: now() });
+      if (!x) { x = { id: db.nextId++ }; db.scripts.push(x); }
+      Object.assign(x, { name: s.name, desc: s.desc, src: s.src, size: s.src.length, autorun: s.autorun, updated: now() });
       return { id: x.id }; },
-    async uploadBin(id, buf){ await lat(); need("script_edit"); const x = db.scripts.find(z => z.id === id);
-      const m = new Uint8Array(buf.slice(0, 4)); const type = m[1] === 0x61 && m[2] === 0x73 ? "wasm" : "aot";
-      x.bin = { type, size: buf.byteLength }; x.updated = now(); return {}; },
     async deleteScript(id){ await lat(); need("script_edit"); if (db.run.id === id) throw new Error("Çalışan script silinemez");
       db.scripts = db.scripts.filter(x => x.id !== id); return {}; },
     async run(id){ await lat(); need("script_run"); const s = db.scripts.find(x => x.id === id);
-      if (!s.bin) throw new Error("Derlenmiş modül yok"); if (db.run.id) await this.stop();
+      if (!s.src.trim()) throw new Error("Kod boş"); if (db.run.id) await this.stop();
       db.run = { id, start: Date.now() };
-      pushLog(`[script] '${s.name}' yüklendi (${s.bin.type}, ${s.bin.size} B)`, "s");
-      pushLog("blink basladi");
-      let n = 0; blinkTimer = setInterval(() => pushLog(`LD3 ${++n % 2 ? "ON" : "OFF"}`), 1000);
+      pushLog(`[script] '${s.name}' başladı`, "s");
+      pushLog("basladi (test modu: kod çalıştırılmaz)");
+      let n = 0; blinkTimer = setInterval(() => pushLog(`LED ${++n % 2 ? "ON" : "OFF"}`), 1000);
       return {}; },
     async stop(){ await lat(); need("script_run"); if (!db.run.id) return {};
-      clearInterval(blinkTimer); pushLog("[script] exception: stopped", "e"); pushLog("[script] pinler serbest bırakıldı (PB14, PC13)", "s");
+      clearInterval(blinkTimer); pushLog("[script] durduruldu", "e"); pushLog("[script] pinler serbest bırakıldı (PE1)", "s");
       db.run = { id: null, start: 0 }; return {}; },
     async status(since){ await sleep(40); need("script_view");
       return { running: db.run.id, t: db.run.id ? Math.floor((Date.now() - db.run.start) / 1000) : 0, log: db.log.filter(l => l.seq > since) }; },
@@ -610,7 +602,7 @@ async function loadDash(){
 }
 
 /* ===================== SCRIPTS ===================== */
-let scripts = [], running = null, pendingBin = null;
+let scripts = [], running = null;
 
 async function loadScripts(){
   try {
@@ -627,46 +619,35 @@ function renderList(){
       <div class="n">${esc(s.name)}
         ${s.autorun ? '<span class="tag a">autorun</span>' : ""}
         ${s.id === running ? '<span class="tag r">çalışıyor</span>' : ""}</div>
-      <div class="m">${s.bin ? s.bin.type + " · " + fmtB(s.bin.size) : "modül yok"} · ${esc(s.updated)}</div>
+      <div class="m">${s.size ? "Lua · " + fmtB(s.size) : "kod yok"} · ${esc(s.updated)}</div>
     </li>`).join("") || '<li class="mut">Kayıtlı script yok</li>';
 }
 $("#scrList").addEventListener("click", e => { const li = e.target.closest("li[data-id]"); if (li) selectScript(+li.dataset.id); });
 
 async function selectScript(id){
   try {
-    const s = await API.script(id); S.sel = id; pendingBin = null;
+    const s = await API.script(id); S.sel = id;
     $("#sName").value = s.name; $("#sDesc").value = s.desc || ""; $("#sSrc").value = s.src || ""; $("#sAuto").checked = !!s.autorun;
-    $("#binInfo").textContent = s.bin ? `${s.bin.type.toUpperCase()} · ${fmtB(s.bin.size)}` : "Yok — PC'de derleyip yükleyin";
     gutter(); renderList(); updRunBtns();
   } catch (e) { toast(e.message, 1); }
 }
 
 function newScript(){
-  S.sel = null; pendingBin = null;
+  S.sel = null;
   $("#sName").value = ""; $("#sDesc").value = ""; $("#sAuto").checked = false;
-  $("#sSrc").value = '#include <stdint.h>\n\n__attribute__((export_name("run")))\nint32_t run(void)\n{\n    return 0;\n}\n';
-  $("#binInfo").textContent = "Yok"; gutter(); renderList(); updRunBtns(); $("#sName").focus();
+  $("#sSrc").value = '-- LD2 (sarı LED) 500 ms\'de bir yanıp söner\nlocal led = "PE1"\npin_claim(led)\npin_mode(led, OUTPUT)\nprint("basladi")\n\nwhile true do\n    pin_toggle(led)\n    delay_ms(500)\nend\n';
+  gutter(); renderList(); updRunBtns(); $("#sName").focus();
 }
 $("#newScr").onclick = newScript;
 
-$("#binPick").onclick = () => $("#binFile").click();
-$("#binFile").onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  const buf = await f.arrayBuffer(); const m = new Uint8Array(buf.slice(0, 4));
-  const isWasm = m[0] === 0 && m[1] === 0x61 && m[2] === 0x73 && m[3] === 0x6d;  // \0asm
-  const isAot  = m[0] === 0 && m[1] === 0x61 && m[2] === 0x6f && m[3] === 0x74;  // \0aot
-  if (!isWasm && !isAot) return toast("Geçersiz dosya: WASM/AOT başlığı yok", 1);
-  if (buf.byteLength > 32 * 1024) return toast("Modül 32 KB sınırını aşıyor", 1);
-  pendingBin = buf;
-  $("#binInfo").textContent = `${isWasm ? "WASM" : "AOT"} · ${fmtB(buf.byteLength)} · kaydedilmedi`;
-};
-
+/* Editördeki script'i kaydeder; listeyi yeniler. Başarısızsa hata fırlatır. */
+async function saveCurrent(){
+  const j = await API.saveScript({ id: S.sel, name: $("#sName").value.trim(), desc: $("#sDesc").value.trim(), src: $("#sSrc").value, autorun: $("#sAuto").checked });
+  S.sel = j.id; const l = await API.scripts(); scripts = l.scripts; running = l.running; renderList();
+  return j.id;
+}
 $("#saveScr").onclick = async () => {
-  try {
-    const j = await API.saveScript({ id: S.sel, name: $("#sName").value.trim(), desc: $("#sDesc").value.trim(), src: $("#sSrc").value, autorun: $("#sAuto").checked });
-    if (pendingBin) await API.uploadBin(j.id, pendingBin);
-    toast("Kaydedildi"); S.sel = j.id; await loadScripts(); selectScript(j.id);
-  } catch (e) { toast(e.message, 1); }
+  try { const id = await saveCurrent(); toast("Kaydedildi"); selectScript(id); } catch (e) { toast(e.message, 1); }
 };
 
 /* İki tıklamalı onay: ilk tık "Emin misin?", 3 sn içinde ikinci tık uygular */
@@ -678,16 +659,20 @@ function confirm2(btn, fn){
 $("#delScr").onclick = e => { if (S.sel == null) return; confirm2(e.currentTarget, async () => {
   try { await API.deleteScript(S.sel); toast("Silindi"); S.sel = null; loadScripts(); } catch (er) { toast(er.message, 1); } }); };
 
+/* Çalıştır: düzenleme yetkisi varsa önce kaydeder, böylece editördeki kod çalışır. */
 $("#runScr").onclick = async () => {
-  if (S.sel == null) return toast("Önce kaydedin", 1);
-  try { await API.run(S.sel); running = S.sel; renderList(); updRunBtns(); } catch (e) { toast(e.message, 1); }
+  try {
+    if (can("script_edit")) await saveCurrent();
+    else if (S.sel == null) return toast("Önce kaydedin", 1);
+    await API.run(S.sel); running = S.sel; renderList(); updRunBtns();
+  } catch (e) { toast(e.message, 1); }
 };
 $("#stopScr").onclick = async () => { try { await API.stop(); } catch (e) { toast(e.message, 1); } };
 $("#clrCon").onclick = () => $("#con").innerHTML = "";
 
 function updRunBtns(t){
   const sel = scripts.find(s => s.id === S.sel);
-  $("#runScr").disabled = !can("script_run") || !sel || !sel.bin;
+  $("#runScr").disabled = !can("script_run") || (!sel && !can("script_edit"));
   $("#stopScr").disabled = !can("script_run") || !running;
   const r = scripts.find(s => s.id === running);
   $("#runState").textContent = r ? `● ${r.name} çalışıyor${t != null ? " · " + fmtUp(t) : ""}` : "Boşta";

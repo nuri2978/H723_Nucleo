@@ -1,11 +1,12 @@
 /**
  * @file    script_host.h
- * @brief   WAMR tabanlı script motoru: ScriptTask, host fonksiyonları, çalıştır/durdur.
+ * @brief   Lua script motoru: ScriptTask, çalıştır/durdur, autorun.
  *
- * - Script'ler ayrı "ScriptTask" içinde (öncelik tskIDLE_PRIORITY+1, 16 KB stack) çalışır.
- * - Aynı anda tek script. Giriş noktası: export "run" () -> i32.
- * - Durdurma kooperatiftir: stop bayrağı her host çağrısında kontrol edilir ve
- *   "stopped" exception'ı ile script sonlandırılır (vTaskDelete yok).
+ * - Web editörüne yazılan Lua kodu kartta doğrudan derlenip çalıştırılır.
+ * - Script'ler ayrı "ScriptTask" içinde (öncelik tskIDLE_PRIORITY+1) çalışır;
+ *   aynı anda tek script. Lua belleği 96 KB ile sınırlıdır.
+ * - Durdurma: bayrak her API çağrısında ve her 1000 VM komutunda kontrol edilir,
+ *   sonsuz döngüler de durdurulur (vTaskDelete yok).
  * - Script nasıl biterse bitsin pm_release_all(OWNER_SCRIPT) çağrılır.
  */
 #ifndef SCRIPT_HOST_H
@@ -25,12 +26,12 @@ typedef struct {
     uint32_t elapsed_s;
 } script_status_t;
 
-/** @brief WAMR çalışma ortamını ve ScriptTask'ı başlatır. */
+/** @brief ScriptTask'ı başlatır. */
 void script_engine_init(void);
 
 /**
  * @brief Script'i çalıştırır. Başka bir script çalışıyorsa önce onu durdurur.
- *        Modül yüklenip örneklenene kadar bekler; hata varsa mesajla döner.
+ *        Kod derlenene kadar bekler; sözdizimi hatası varsa mesajla döner.
  */
 app_err_t script_engine_run(int32_t id);
 

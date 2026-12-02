@@ -44,7 +44,6 @@ void api_roles_put(http_request_t *req, http_response_t *res);
 void api_scripts_list(http_request_t *req, http_response_t *res);
 void api_scripts_get(http_request_t *req, http_response_t *res);
 void api_scripts_save(http_request_t *req, http_response_t *res);
-void api_scripts_put_bin(http_request_t *req, http_response_t *res);
 void api_scripts_delete(http_request_t *req, http_response_t *res);
 void api_script_run(http_request_t *req, http_response_t *res);
 void api_script_stop(http_request_t *req, http_response_t *res);

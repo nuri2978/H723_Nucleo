@@ -37,7 +37,6 @@ endif()
 configure_file(${CMAKE_SOURCE_DIR}/linker/h723_app.ld.in ${CMAKE_BINARY_DIR}/h723_app.ld @ONLY)
 
 include(cmake/third_party.cmake)
-add_subdirectory(port/wamr)
 
 # ---------------------------------------------------------------------------
 # Web arayüzü: index.html -> gzip -> web_index.h (MOCK=false)
@@ -83,7 +82,7 @@ target_compile_definitions(h723_fw PRIVATE
 target_compile_options(h723_fw PRIVATE
     $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Wno-unused-parameter -Wshadow -Wstrict-prototypes>)
 
-target_link_libraries(h723_fw PRIVATE stm32_hal freertos lwip lan8742 flashdb jsmn vmlib)
+target_link_libraries(h723_fw PRIVATE stm32_hal freertos lwip lan8742 flashdb jsmn lua)
 
 target_link_options(h723_fw PRIVATE
     -T${CMAKE_BINARY_DIR}/h723_app.ld

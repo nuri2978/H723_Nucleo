@@ -3,8 +3,16 @@
  * @brief   newlib sistem çağrısı karşılıkları. Dosya sistemi yok; stdout UART'a gider.
  */
 #include <errno.h>
+#include <stddef.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/times.h>
+#include <reent.h>
 
+#include "FreeRTOS.h"
+#include "task.h"
+
+#include "sys/clock.h"
 #include "sys/log.h"
 
 /** @brief stdout/stderr yazımlarını UART loguna yönlendirir. */
@@ -67,4 +75,70 @@ int _kill(int pid, int sig)
     (void)pid; (void)sig;
     errno = EINVAL;
     return -1;
+}
+
+/* Linker script: newlib heap sınırları (._user_heap bölümü, AXI SRAM) */
+extern char end[];
+extern char _heap_limit[];
+
+/**
+ * @brief malloc'un heap'i büyütmesi. Linker'da ayrılan bölgenin dışına çıkmaz;
+ *        nosys sürümünün aksine sınır kontrollüdür.
+ */
+void *_sbrk(ptrdiff_t incr)
+{
+    static char *brk = end;
+    char *prev = brk;
+
+    if (incr < 0 || brk + incr > _heap_limit) {
+        errno = ENOMEM;
+        return (void *)-1;
+    }
+    brk += incr;
+    return prev;
+}
+
+/** @brief newlib malloc kilidi: zamanlayıcıyı askıya alır (task'lar arası güvenlik). */
+void __malloc_lock(struct _reent *r)
+{
+    (void)r;
+    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+        vTaskSuspendAll();
+    }
+}
+
+/** @brief newlib malloc kilidini bırakır. */
+void __malloc_unlock(struct _reent *r)
+{
+    (void)r;
+    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+        (void)xTaskResumeAll();
+    }
+}
+
+/** @brief time() için: RTC'den saniye (geçersizse 0). */
+int _gettimeofday(struct timeval *tv, void *tz)
+{
+    (void)tz;
+    if (tv != NULL) {
+        tv->tv_sec  = (time_t)clock_now();
+        tv->tv_usec = 0;
+    }
+    return 0;
+}
+
+/** @brief Dosya açma desteklenmez (dosya sistemi yok; Lua dosya fonksiyonları kapalı). */
+int _open(const char *path, int flags, int mode)
+{
+    (void)path; (void)flags; (void)mode;
+    errno = ENOSYS;
+    return -1;
+}
+
+/** @brief Süreç süreleri desteklenmez. */
+clock_t _times(struct tms *buf)
+{
+    (void)buf;
+    errno = ENOSYS;
+    return (clock_t)-1;
 }
