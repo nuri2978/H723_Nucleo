@@ -301,6 +301,10 @@ int main(void)
     const char *why;
     bool stay;
 
+    /* Reset sebebini, HAL_RCC_DeInit silmeden önce uygulamaya aktar. */
+    BOOT_FLAG->rsr       = RCC->RSR;
+    BOOT_FLAG->rsr_magic = BOOT_RSR_MAGIC;
+
     bl_hw_init();
     bl_puts("\n\nH723 bootloader " BL_VERSION "\n");
     print_app_info();

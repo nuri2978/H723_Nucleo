@@ -151,7 +151,7 @@ SECTIONS
   /* SRAM4: bootloader güncelleme bayrağı (common/app_header.h, BOOT_FLAG_ADDR) */
   .boot_flag (NOLOAD) :
   {
-    . = . + 8;
+    . = . + 16;
   } >SRAM4
 
   .ARM.attributes 0 : { *(.ARM.attributes) }

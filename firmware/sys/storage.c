@@ -86,19 +86,27 @@ const struct fal_flash_dev g_flash_storage_dev = {
 };
 
 /**
- * @brief FlashDB/FAL log çıktısı (satır parçaları birleştirilmeden UART'a).
+ * @brief FlashDB/FAL log çıktısı; "\\n" -> "\\r\\n" çevrilerek UART'a yazılır.
  */
 void storage_printf(const char *fmt, ...)
 {
     char buf[128];
+    char out[sizeof buf * 2];
+    size_t o = 0;
     va_list ap;
     int n;
 
     va_start(ap, fmt);
     n = vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
-    if (n > 0) {
-        log_write_raw(buf, (unsigned)(n < (int)sizeof buf ? n : (int)sizeof buf - 1));
+    for (int i = 0; i < n && i < (int)sizeof buf - 1; i++) {
+        if (buf[i] == '\n') {
+            out[o++] = '\r';           /* terminalde satır başına dön */
+        }
+        out[o++] = buf[i];
+    }
+    if (o > 0U) {
+        log_write_raw(out, (unsigned)o);
     }
 }
 

@@ -5,6 +5,7 @@
  */
 #include "drivers/reset_cause.h"
 #include "stm32h7xx_hal.h"
+#include "app_header.h"
 
 static const char *s_cause = "Bilinmiyor";
 
@@ -14,6 +15,12 @@ static const char *s_cause = "Bilinmiyor";
 void reset_cause_capture(void)
 {
     uint32_t rsr = RCC->RSR;
+
+    /* Bootloader'dan gelindiyse bayraklar silinmiştir: aktarılan değeri kullan. */
+    if (BOOT_FLAG->rsr_magic == BOOT_RSR_MAGIC) {
+        rsr = BOOT_FLAG->rsr;
+        BOOT_FLAG->rsr_magic = 0;
+    }
 
     if (rsr & RCC_RSR_PORRSTF)        { s_cause = "Power-on"; }
     else if (rsr & RCC_RSR_BORRSTF)   { s_cause = "Brown-out"; }

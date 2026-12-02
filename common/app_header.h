@@ -42,10 +42,18 @@ typedef struct {
 #define BOOT_FLAG_ADDR         0x38000000UL
 #define BOOT_FLAG_MAGIC        0x55504454UL      /* "UPDT" */
 
-/** @brief SRAM4'teki bayrak yapısı. */
+#define BOOT_RSR_MAGIC         0x52535221UL      /* "RSR!" */
+
+/**
+ * @brief SRAM4'teki bootloader <-> uygulama alanı.
+ *        rsr: bootloader'ın açılışta okuduğu RCC_RSR (HAL_RCC_DeInit bayrakları
+ *        sildiği için uygulamaya bu yolla aktarılır).
+ */
 typedef struct {
     uint32_t magic;
     uint32_t magic_inv;
+    uint32_t rsr;
+    uint32_t rsr_magic;
 } boot_flag_t;
 
 #define BOOT_FLAG ((volatile boot_flag_t *)BOOT_FLAG_ADDR)
