@@ -84,6 +84,7 @@ uint32_t runtime_stats_now(void);
 #define INCLUDE_xTaskGetIdleTaskHandle          1
 #define INCLUDE_xTimerPendFunctionCall          1
 #define INCLUDE_xSemaphoreGetMutexHolder        1
+#define INCLUDE_xTaskGetHandle                  1
 
 /* --- Kesme öncelikleri (STM32: 4 bit) ----------------------------------
  * FreeRTOS API'si çağıran ISR'lar öncelik >= 5 (sayısal) olmalı. */

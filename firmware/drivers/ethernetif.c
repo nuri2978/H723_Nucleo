@@ -23,6 +23,7 @@
 #include "core/mpu_cache.h"
 #include "lan8742.h"
 #include "sys/log.h"
+#include "drivers/rng.h"
 
 #define ETH_RX_BUFFER_SIZE   1536U
 #define ETH_RX_BUFFER_CNT    12U
@@ -508,6 +509,49 @@ static void handle_errors(struct netif *netif)
 }
 
 /**
+ * @brief Çalışmayan bir task'ın kaydedilmiş PC ve LR değerlerini okur.
+ *
+ * FreeRTOS ARM_CM4F portu bağlamı task stack'ine şu sırayla kaydeder:
+ * r4-r11, EXC_RETURN, (FPU kullanılmışsa s16-s31), ardından donanım çerçevesi
+ * r0-r3, r12, lr, pc, xpsr. TCB'nin ilk alanı pxTopOfStack'tir.
+ */
+static void task_saved_pc(TaskHandle_t t, uint32_t *pc, uint32_t *lr)
+{
+    const uint32_t *sp = *(uint32_t *const *)t;
+    const uint32_t exc_return = sp[8];
+    const uint32_t *hw = sp + 9 + (((exc_return & 0x10U) == 0U) ? 16U : 0U);
+
+    *lr = hw[5];
+    *pc = hw[6];
+}
+
+/**
+ * @brief tcpip_thread'in durumunu ve takıldığı adresi loglar (teşhis).
+ */
+static void tcpip_thread_log(void)
+{
+    static const char *const states[] = { "run", "rdy", "blk", "sus", "del", "?" };
+    TaskHandle_t t = xTaskGetHandle("tcpip_thread");
+    eTaskState st;
+    uint32_t pc = 0, lr = 0;
+
+    if (t == NULL) {
+        log_printf("eth: tcpip_thread bulunamadı");
+        return;
+    }
+    st = eTaskGetState(t);
+    if (st != eRunning) {
+        task_saved_pc(t, &pc, &lr);
+    }
+    uint32_t calls, restarts, sr;
+    rng_stats(&calls, &restarts, &sr);
+    log_printf("eth: tcpip_thread %s PC %08lX LR %08lX stack boş %lu B | RNG çağrı %lu restart %lu SR %02lX",
+               states[st <= eDeleted ? st : 5], (unsigned long)pc, (unsigned long)lr,
+               (unsigned long)(uxTaskGetStackHighWaterMark(t) * sizeof(StackType_t)),
+               (unsigned long)calls, (unsigned long)restarts, (unsigned long)sr);
+}
+
+/**
  * @brief Teşhis için Ethernet sayaçlarını periyodik olarak loglar.
  *        Açılıştan sonraki 2 dk her 5 sn'de, sonra yalnızca değişiklik olursa.
  */
@@ -534,6 +578,7 @@ static void stats_log(void)
                (unsigned long)d.tx_errors, (unsigned long)d.rx_pool_free, (unsigned long)d.rx_alloc_fail,
                (unsigned long)d.dma_errors, (unsigned long)d.dmacsr, (unsigned long)d.dmadsr,
                (unsigned long)d.mmc_rx_unicast, (unsigned long)d.mmc_tx_good);
+    tcpip_thread_log();
 }
 
 /**

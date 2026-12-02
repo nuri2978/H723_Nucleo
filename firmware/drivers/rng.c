@@ -41,10 +41,14 @@ void rng_init(void)
  *        değilse kesmeler açıkken tekrar denenir (sistem asla RNG'de donmaz).
  *        Sıfır ve ardışık aynı değer (takılı kalma) kabul edilmez.
  */
+static volatile uint32_t s_calls;
+static volatile uint32_t s_restarts;
+
 uint32_t rng_u32(void)
 {
     static uint32_t last;
 
+    s_calls++;
     for (uint32_t spins = 0;; spins++) {
         uint32_t value = 0;
         bool ok = false;
@@ -52,6 +56,7 @@ uint32_t rng_u32(void)
         taskENTER_CRITICAL();
         const uint32_t sr = RNG->SR;
         if ((sr & (RNG_SR_SECS | RNG_SR_CECS)) != 0U) {
+            s_restarts++;
             rng_restart();
         } else if ((sr & RNG_SR_DRDY) != 0U) {
             value = RNG->DR;
@@ -85,4 +90,14 @@ void rng_fill(void *buf, size_t len)
         p += n;
         len -= n;
     }
+}
+
+/**
+ * @brief Teşhis sayaçlarını döndürür.
+ */
+void rng_stats(uint32_t *calls, uint32_t *restarts, uint32_t *sr)
+{
+    *calls = s_calls;
+    *restarts = s_restarts;
+    *sr = RNG->SR;
 }
