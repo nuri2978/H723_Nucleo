@@ -69,6 +69,7 @@ add_dependencies(h723_fw web_assets)
 
 target_include_directories(h723_fw PRIVATE
     ${CMAKE_SOURCE_DIR}/firmware
+    ${CMAKE_SOURCE_DIR}/common
     ${WEB_GEN_DIR})
 
 target_compile_definitions(h723_fw PRIVATE
@@ -76,7 +77,8 @@ target_compile_definitions(h723_fw PRIVATE
     FW_BUILD_DATE="${FW_BUILD_DATE}"
     APP_FLASH_ORIGIN=${APP_FLASH_ORIGIN}
     FLASH_STORAGE_ADDR=${FLASH_STORAGE_ADDR}
-    FLASH_STORAGE_SIZE=${FLASH_STORAGE_SIZE})
+    FLASH_STORAGE_SIZE=${FLASH_STORAGE_SIZE}
+    H723_WITH_BOOTLOADER=$<BOOL:${H723_WITH_BOOTLOADER}>)
 
 target_compile_options(h723_fw PRIVATE
     $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Wno-unused-parameter -Wshadow -Wstrict-prototypes>)
@@ -93,3 +95,47 @@ add_custom_command(TARGET h723_fw POST_BUILD
     COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:h723_fw> ${CMAKE_BINARY_DIR}/h723_fw.bin
     COMMAND ${CMAKE_SIZE} $<TARGET_FILE:h723_fw>
     COMMENT "hex/bin üretiliyor")
+
+# ---------------------------------------------------------------------------
+# Bootloader imzalı imaj: h723_fw_app.bin (YMODEM ile gönderilir),
+# h723_fw_app.hex ve h723_full.hex (bootloader + uygulama, ilk ST-Link yüklemesi)
+# ---------------------------------------------------------------------------
+if(H723_WITH_BOOTLOADER)
+    add_custom_command(TARGET h723_fw POST_BUILD
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/app_image.py sign
+                ${CMAKE_BINARY_DIR}/h723_fw.bin ${CMAKE_BINARY_DIR}/h723_fw_app.bin
+                ${CMAKE_BINARY_DIR}/h723_fw_app.hex ${APP_FLASH_ORIGIN}
+        COMMENT "Uygulama imajı imzalanıyor (boyut + CRC32)")
+    add_custom_target(full_image ALL
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/app_image.py merge
+                ${CMAKE_BINARY_DIR}/h723_full.hex
+                ${CMAKE_BINARY_DIR}/h723_bl.hex ${CMAKE_BINARY_DIR}/h723_fw_app.hex
+        DEPENDS h723_fw h723_bl
+        COMMENT "h723_full.hex = bootloader + imzalı uygulama")
+endif()
+
+# ---------------------------------------------------------------------------
+# Bootloader (sektör 0): RTOS yok, HSI 64 MHz, USART3 YMODEM
+# ---------------------------------------------------------------------------
+add_executable(h723_bl
+    ${CMAKE_SOURCE_DIR}/third_party/cmsis_device_h7/Source/Templates/gcc/startup_stm32h723xx.s
+    ${CMAKE_SOURCE_DIR}/third_party/cmsis_device_h7/Source/Templates/system_stm32h7xx.c
+    ${CMAKE_SOURCE_DIR}/bootloader/bl_main.c
+    ${CMAKE_SOURCE_DIR}/bootloader/bl_hw.c
+    ${CMAKE_SOURCE_DIR}/bootloader/ymodem.c
+    ${CMAKE_SOURCE_DIR}/bootloader/bl_syscalls.c
+    ${CMAKE_SOURCE_DIR}/common/crc32.c)
+set_target_properties(h723_bl PROPERTIES SUFFIX ".elf")
+target_include_directories(h723_bl PRIVATE ${CMAKE_SOURCE_DIR}/bootloader ${CMAKE_SOURCE_DIR}/common)
+target_compile_options(h723_bl PRIVATE -Os
+    $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Wno-unused-parameter -Wshadow -Wstrict-prototypes>)
+target_link_libraries(h723_bl PRIVATE stm32_hal)
+target_link_options(h723_bl PRIVATE
+    -T${CMAKE_SOURCE_DIR}/bootloader/h723_bl.ld
+    -Wl,-Map=${CMAKE_BINARY_DIR}/h723_bl.map)
+set_target_properties(h723_bl PROPERTIES LINK_DEPENDS ${CMAKE_SOURCE_DIR}/bootloader/h723_bl.ld)
+add_custom_command(TARGET h723_bl POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} -O ihex   $<TARGET_FILE:h723_bl> ${CMAKE_BINARY_DIR}/h723_bl.hex
+    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:h723_bl> ${CMAKE_BINARY_DIR}/h723_bl.bin
+    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:h723_bl>
+    COMMENT "Bootloader hex/bin")

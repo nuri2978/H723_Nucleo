@@ -56,3 +56,9 @@ if(CLANG_WASM)
     target_link_libraries(test_script PRIVATE vmlib_host)
     add_test(NAME script COMMAND test_script)
 endif()
+
+# --- Bootloader: YMODEM alıcısı ve CRC ------------------------------------------
+add_executable(test_ymodem test_ymodem.c ../../bootloader/ymodem.c ../../common/crc32.c)
+target_include_directories(test_ymodem PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../bootloader ${CMAKE_CURRENT_SOURCE_DIR}/../../common)
+add_test(NAME ymodem COMMAND test_ymodem)

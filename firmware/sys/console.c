@@ -13,6 +13,7 @@
 #include "stm32h7xx_hal.h"
 
 #include "auth/ratelimit.h"
+#include "core/app_image.h"
 #include "auth/user_db.h"
 #include "drivers/reset_cause.h"
 #include "net/net_manager.h"
@@ -325,6 +326,19 @@ static void cmd_reboot(int argc, char **argv)
     NVIC_SystemReset();
 }
 
+/** @brief update: bootloader'a geçip YMODEM ile yeni firmware bekler. */
+static void cmd_update(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+#if H723_WITH_BOOTLOADER
+    console_printf("Bootloader'a geçiliyor; menüden 'y' ile YMODEM gönderin...\n");
+    vTaskDelay(pdMS_TO_TICKS(100));     /* çıktı UART'tan çıksın */
+#endif
+    if (!app_request_update()) {
+        console_printf("Bu derleme bootloader'sız (H723_WITH_BOOTLOADER=OFF)\n");
+    }
+}
+
 static void cmd_help(int argc, char **argv);
 
 static const console_cmd_t k_base_cmds[] = {
@@ -338,6 +352,7 @@ static const console_cmd_t k_base_cmds[] = {
     { "net",       PERM_NET,        "net",                   cmd_net },
     { "users",     PERM_USERS,      "users",                 cmd_users },
     { "reboot",    PERM_USERS,      "reboot",                cmd_reboot },
+    { "update",    PERM_USERS,      "update (bootloader/YMODEM)", cmd_update },
 };
 
 /** @brief Komutu temel ve modül tablolarında arar. */

@@ -34,6 +34,9 @@ SECTIONS
     . = ALIGN(4);
     __flash_vectors = .;
     KEEP(*(.isr_vector))
+    ASSERT(. <= __flash_vectors + 0x400, "Vektör tablosu 0x400'ü aşıyor");
+    . = __flash_vectors + 0x400;     /* bootloader sözleşmesi: başlık 0x400'de */
+    KEEP(*(.app_header))
     . = ALIGN(4);
   } >FLASH
 
@@ -144,6 +147,12 @@ SECTIONS
     . = ALIGN(32);
     *(.eth_rxbuf) *(.eth_rxbuf*)
   } >D2RAM
+
+  /* SRAM4: bootloader güncelleme bayrağı (common/app_header.h, BOOT_FLAG_ADDR) */
+  .boot_flag (NOLOAD) :
+  {
+    . = . + 8;
+  } >SRAM4
 
   .ARM.attributes 0 : { *(.ARM.attributes) }
 }

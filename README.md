@@ -48,7 +48,7 @@ cmake --build --preset release
 |---|---|
 | `debug` | `-Og -g3`, uygulama 0x08000000 |
 | `release` | `-O2`, uygulama 0x08000000 |
-| `release-bl` | `-O2`, uygulama bootloader arkasında (0x08020000) |
+| `release-bl` | `-O2`, uygulama bootloader arkasında (0x08020000) + imzalı imaj ve birleşik HEX |
 
 Build sırasında `web/index.html`, `tools/html2c.py` ile gzip'lenip
 `build/<preset>/generated/web_index.h` dosyasına çevrilir (`add_custom_command`).
@@ -56,9 +56,19 @@ Build sırasında `web/index.html`, `tools/html2c.py` ile gzip'lenip
 
 ### Karta yükleme
 
+Bootloader'sız (`debug` / `release`):
+
 ```bash
 STM32_Programmer_CLI -c port=SWD -w build/release/h723_fw.hex -v -rst
 ```
+
+Bootloader'lı (`release-bl`), ilk kez ST-Link ile:
+
+```bash
+STM32_Programmer_CLI -c port=SWD -w build/release-bl/h723_full.hex -v -rst
+```
+
+Sonraki güncellemeler UART üzerinden YMODEM ile yapılabilir (bkz. 2. bölüm).
 
 UART logu ve terminal: ST-Link VCP, **115200-8N1**.
 
@@ -82,11 +92,58 @@ cmake --build build/host && ctest --test-dir build/host --output-on-failure
 |---|---|
 | `util` | JSON yazıcı/okuyucu, IP/MAC biçimleri, zaman dönüşümü, ağ doğrulama kuralları |
 | `crypto` | SHA-256 (FIPS), HMAC (RFC 4231), PBKDF2-HMAC-SHA256 test vektörleri |
+| `ymodem` | YMODEM alıcısı tepkisel bir gönderici simülatörüyle: bozuk blokta NAK ve yeniden gönderim, çift EOT, boyut reddi, zaman aşımı; CRC-32/CRC-16 vektörleri |
 | `script` | PC'de WAMR + `script_natives.c` + gerçek `.wasm` modüller: pin claim/izin listesi, "pin not claimed", "stopped", dönüş değeri, 64 KB bellek sınırı |
 
 ---
 
-## 2. Script'ler
+## 2. Bootloader ve YMODEM güncelleme
+
+Bootloader sektör 0'da (128 KB) çalışır. RTOS kullanmaz, saat HSI 64 MHz'dir ve
+ST-Link VCP (USART3, 115200-8N1) üzerinden konuşur. Yaklaşık 15 KB yer kaplar.
+
+### Açılış kararı
+
+| Durum | Davranış |
+|---|---|
+| Uygulamada `update` komutu verildi (SRAM4 bayrağı) | Menü |
+| Uygulama imajı geçersiz (başlık, CRC, SP/PC) | Menü |
+| Açılışta 500 ms içinde `u` tuşuna basıldı (kurtarma) | Menü |
+| Diğer durumlar | Uygulama başlatılır |
+
+Menüde şu tuşlar kullanılır:
+
+| Tuş | İşlev |
+|---|---|
+| `y` | YMODEM ile yükle |
+| `b` | Uygulamayı başlat |
+| `i` | Bilgi |
+| `r` | Reset |
+
+### Güncelleme adımları
+
+1. Terminalde admin olarak giriş yapın ve `update` yazın. Kart bootloader'a geçer.
+2. Menüde `y` tuşuna basın. Bootloader `C` karakterleri göndermeye başlar.
+3. `build/release-bl/h723_fw_app.bin` dosyasını YMODEM ile gönderin:
+   - Tera Term: *File → Transfer → YMODEM → Send*
+   - Linux (lrzsz): `sb h723_fw_app.bin < /dev/ttyACM0 > /dev/ttyACM0`
+4. Aktarım bitince imaj doğrulanır ve uygulama başlatılır.
+
+### İmaj bütünlüğü
+
+- `tools/app_image.py`, imajın 0x400 ofsetindeki başlığa (`common/app_header.h`) boyut ve CRC32 yazar.
+- Bootloader her açılışta CRC'yi kontrol eder. Yarım kalan bir yükleme CRC'den geçmez; uygulama başlatılmaz ve menü açılır.
+- Debugger ile doğrudan yüklenen (imzasız) ELF'lerde başlıkta `NO_CRC` bayrağı vardır. Bootloader bu durumda yalnızca başlık ve vektörleri kontrol eder.
+
+### Flash koruması
+
+- Bootloader yalnızca sektör 1–4'ü (uygulama) siler.
+- Sektörler veri geldikçe silinir. Böylece her ACK gecikmesi tek bir sektör silme süresiyle sınırlı kalır.
+- Sektör 0 (bootloader) ve sektör 5–7 (FlashDB: kullanıcılar, ayarlar, script'ler) hiç silinmez. Güncelleme ayarları korur.
+
+---
+
+## 3. Script'ler
 
 Script'ler C (ya da Rust/AssemblyScript) ile yazılır ve **PC'de** derlenir.
 API: [`script/h723.h`](script/h723.h). Örnek: [`script/blink.c`](script/blink.c).
@@ -152,7 +209,7 @@ LD1 (PB0) heartbeat tarafından kullanılır. Script'in bu pini alabilmesi için
 
 ---
 
-## 3. REST API
+## 4. REST API
 
 Tüm uçlar `index.html` içindeki `real` nesnesiyle birebir aynıdır. Kimlik
 doğrulama `Authorization: Bearer <token>` başlığıyla yapılır. Token, RNG
@@ -181,7 +238,7 @@ sona erer. Hata durumunda yanıt `{"error":"Türkçe mesaj"}` biçimindedir.
 
 ---
 
-## 4. UART terminali
+## 5. UART terminali
 
 Terminal giriş ister ve komutları kullanıcının rol yetkilerine göre filtreler.
 
@@ -193,10 +250,11 @@ Terminal giriş ister ve komutları kullanıcının rol yetkilerine göre filtre
 | `script list\|run <id\|ad>\|stop\|status` | script_view (run/stop için motor ayrıca denetler) |
 | `net` | net |
 | `users`, `reboot` | users |
+| `update` (bootloader'a geç) | users |
 
 ---
 
-## 5. Ağ
+## 6. Ağ
 
 - **Modlar:** DHCP ya da statik. Hostname ayarlanabilir.
 - **DHCP yedeği:** 10 sn içinde kira alınamazsa kayıtlı statik adrese geçilir. DHCP, bir sonraki uygulamaya ya da yeniden başlatmaya kadar durur.
@@ -205,7 +263,7 @@ Terminal giriş ister ve komutları kullanıcının rol yetkilerine göre filtre
 
 ---
 
-## 6. Tasarım kararları
+## 7. Tasarım kararları
 
 ### HTTP: netconn API
 
@@ -263,22 +321,23 @@ H723 tek bankalıdır. Silme ve yazma sırasında flash'tan okuma (kod dahil) be
 
 ---
 
-## 7. Bellek yerleşimi
+## 8. Bellek yerleşimi
 
 | Bölge | Adres | Boyut | Kullanım |
 |---|---|---|---|
-| Flash sektör 0 | 0x08000000 | 128 KB | Bootloader (`release-bl`) |
+| Flash sektör 0 | 0x08000000 | 128 KB | Bootloader (~15 KB kullanılıyor) |
 | Flash sektör 1–4 | 0x08020000 | 512 KB | Uygulama (~300 KB kullanılıyor) |
 | Flash sektör 5–7 | 0x080A0000 | 384 KB | FlashDB |
 | DTCM | 0x20000000 | 128 KB | FreeRTOS heap 96 KB (task stack'leri), script log halkası, MSP |
 | AXI SRAM | 0x24000000 | 320 KB | .data/.bss, lwIP heap, WAMR havuzu 128 KB, modül buffer'ı 32 KB, HTTP buffer'ları |
 | D2 SRAM1/2 | 0x30000000 | 32 KB | ETH DMA descriptor + RX buffer (MPU ile cache'siz) |
 | ITCM | 0x00000000 | 64 KB | Flash sürücüsünün kritik döngüleri |
+| SRAM4 | 0x38000000 | 8 B | Bootloader güncelleme bayrağı (reset'te korunur) |
 
 > DTCM'e ETH DMA erişemez. Bu yüzden ağa giden veriler her zaman
 > `NETCONN_COPY` ile lwIP heap'ine (AXI) kopyalanır.
 
-## 8. Task'lar
+## 9. Task'lar
 
 | Task | Öncelik | Stack |
 |---|---|---|
@@ -289,7 +348,7 @@ H723 tek bankalıdır. Silme ve yazma sırasında flash'tan okuma (kod dahil) be
 | Console, Monitor | 2 | 6 KB / 2 KB |
 | Heartbeat, ScriptTask | 1 | 0.5 KB / 16 KB |
 
-## 9. Klasör yapısı
+## 10. Klasör yapısı
 
 ```
 firmware/
@@ -303,19 +362,23 @@ firmware/
   script/   WAMR motoru (ScriptTask), host fonksiyonları, script deposu, log halkası
   sys/      log, terminal, storage, saat (RTC+SNTP), monitor, heartbeat, fabrika ayarı
   util/     JSON yazıcı/okuyucu, SHA-256/PBKDF2, biçimlendirme, doğrulama
+bootloader/       bootloader (bl_main, bl_hw, ymodem) ve linker script'i
+common/           bootloader-uygulama sözleşmesi (app_header.h), CRC32/CRC16
 port/wamr/        WAMR FreeRTOS platform katmanı ve vmlib CMake hedefi
 script/           script API başlığı, blink.c, build.sh
 tools/html2c.py   index.html -> web_index.h
+tools/app_image.py  imaj imzalama (boyut + CRC32), Intel HEX üretme/birleştirme
 tests/host/       PC birim ve entegrasyon testleri
 third_party/      git submodule'leri (sabit sürüm)
 ```
 
-## 10. Test durumu ve bilinen eksikler
+## 11. Test durumu ve bilinen eksikler
 
 **Doğrulanan**
 
 - `debug`, `release` ve `release-bl` preset'leri uyarısız derleniyor.
 - PC testleri geçiyor (bkz. 1. bölüm).
+- İmzalı imaj bağımsız olarak doğrulandı: başlık 0x400'de, CRC32 zlib ile eşleşiyor, SP/PC bootloader'ın kontrol aralıklarında. `h723_fw_app.hex` ve `h723_full.hex` objcopy ile geri okunup bin dosyalarıyla birebir karşılaştırıldı.
 - `blink.c`, clang 18 ile wasm32'ye derlenip WAMR'da çalıştırıldı.
 
 **Donanımda henüz test edilmeyen**
@@ -332,5 +395,4 @@ Bu ortamda kart yoktu. Aşağıdakiler ilk donanım testinde doğrulanmalı:
 
 **Bilinen eksikler**
 
-- **Bootloader + YMODEM IAP** henüz yazılmadı. Yalnızca 128 KB'lık yeri ayrıldı ve `release-bl` preset'i hazır.
-- İlk girişte şifre değiştirme önerisi (`login` yanıtına bayrak) arayüz değişikliği gerektirdiği için onay bekliyor.
+- Bootloader donanımda henüz test edilmedi: YMODEM gerçek terminal programlarıyla (Tera Term, lrzsz) denenmeli ve sektör silme süreleri ölçülmeli.
