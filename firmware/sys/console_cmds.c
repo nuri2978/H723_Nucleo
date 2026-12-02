@@ -96,19 +96,34 @@ static char *load_src(const script_meta_t *m)
 }
 
 /**
- * @brief Script'i kaynak kodu değiştirmeden yeni meta değerleriyle kaydeder.
+ * @brief Script'i kaynak kodu değiştirmeden yeni açıklama/autorun ile kaydeder
+ *        (terminal komutu ve menü ortak kullanır).
  */
-static void resave_meta(const script_meta_t *m, const char *desc, bool autorun)
+app_err_t console_script_resave(const script_meta_t *m, const char *desc, bool autorun)
 {
-    char *src = load_src(m);
+    char *src = pvPortMalloc(m->src_size + 1U);
+    size_t off = 0;
     int32_t out_id;
+    int n;
     app_err_t err;
 
     if (src == NULL) {
-        return;
+        return APP_ERR(500, "Bellek yetersiz");
     }
-    err = script_store_save(m->id, m->name, desc, src, m->src_size, autorun, &out_id);
+    while (off < m->src_size &&
+           (n = script_store_read_src(m->id, off, src + off, m->src_size - off)) > 0) {
+        off += (size_t)n;
+    }
+    err = script_store_save(m->id, m->name, desc, src, off, autorun, &out_id);
     vPortFree(src);
+    return err;
+}
+
+/** @brief Meta değişikliğini kaydedip sonucu terminale yazar. */
+static void resave_meta(const script_meta_t *m, const char *desc, bool autorun)
+{
+    const app_err_t err = console_script_resave(m, desc, autorun);
+
     console_printf("%s\n", app_ok(err) ? "Kaydedildi" : err.msg);
 }
 
@@ -342,6 +357,7 @@ static void script_upload(const char *name_arg)
     const ym_io_t io = { ym_getc, ym_putc, ym_begin, ym_write, &y };
     ym_file_t file;
     ym_result_t r;
+    const bool was_quiet = log_is_quiet();      /* menüden çağrıldıysa log zaten susturulmuş */
     char name[SCRIPT_NAME_MAX + 1];
     script_meta_t meta;
     int32_t id = -1, out_id;
@@ -355,7 +371,7 @@ static void script_upload(const char *name_arg)
     r = ymodem_receive(&io, YM_START_S, &file);
     vTaskDelay(pdMS_TO_TICKS(500));                 /* göndericinin son baytları */
     log_rx_flush();
-    log_set_quiet(false);
+    log_set_quiet(was_quiet);
 
     if (r != YM_OK) {
         console_printf("\nYükleme başarısız: %s\n", ymodem_result_str(r));

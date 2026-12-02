@@ -22,6 +22,7 @@
 #endif
 #include "sys/clock.h"
 #include "sys/console_cmds.h"
+#include "sys/console_menu.h"
 #include "sys/factory_reset.h"
 #include "sys/heartbeat.h"
 #include "sys/log.h"
@@ -34,7 +35,12 @@
 #define CONSOLE_ARGV_MAX     16
 #define CONSOLE_IDLE_MS      (30U * 60U * 1000U)
 #define CONSOLE_RL_KEY       0xFFFFFFFFUL      /* rate-limit anahtarı (IP yerine) */
-#define CONSOLE_TASK_STACK   2048U
+/* Menü çizimi ve editörün Lua sözdizimi kontrolü (ayrıştırıcı özyinelemeli) için geniş stack */
+#if H723_UART_ONLY
+#define CONSOLE_TASK_STACK   4096U
+#else
+#define CONSOLE_TASK_STACK   3072U
+#endif
 
 /** @brief Terminal oturumu. */
 typedef struct {
@@ -45,6 +51,7 @@ typedef struct {
 } console_session_t;
 
 static console_session_t s_sess;
+static bool              s_want_menu;      /* CLI'dan 'menu' komutu */
 
 /* ======================================================================== */
 /*  Çıktı                                                                     */
@@ -78,6 +85,24 @@ void console_printf(const char *fmt, ...)
 const char *console_user(void)
 {
     return s_sess.logged_in ? s_sess.user : "";
+}
+
+/** @brief Oturum açmış kullanıcının rolü. */
+const char *console_role(void)
+{
+    return s_sess.logged_in ? s_sess.role : "";
+}
+
+/** @brief Oturumun yetki maskesi. */
+perm_mask_t console_perms(void)
+{
+    return s_sess.logged_in ? s_sess.perms : 0U;
+}
+
+/** @brief Oturumu kapatır. */
+void console_logout(void)
+{
+    memset(&s_sess, 0, sizeof s_sess);
 }
 
 /**
@@ -414,6 +439,25 @@ static void cmd_factory(int argc, char **argv)
     NVIC_SystemReset();
 }
 
+/** @brief syslog: son sistem log satırları (menü açıkken ekrana yazılmayanlar dahil). */
+static void cmd_syslog(int argc, char **argv)
+{
+    char line[104];
+    uint32_t since = 0;
+
+    (void)argc; (void)argv;
+    while (log_history_next(&since, line, sizeof line)) {
+        console_printf("%s\n", line);
+    }
+}
+
+/** @brief menu: BIOS tarzı menüye geçer. */
+static void cmd_menu(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    s_want_menu = true;
+}
+
 /** @brief reboot: yazılım reset'i. */
 static void cmd_reboot(int argc, char **argv)
 {
@@ -440,6 +484,8 @@ static void cmd_help(int argc, char **argv);
 
 static const console_cmd_t k_base_cmds[] = {
     { "help",      0,               "help                    bu liste",                 cmd_help },
+    { "menu",      0,               "menu                    BIOS tarzı menüye dön",    cmd_menu },
+    { "syslog",    PERM_DASH,       "syslog                  son sistem log satırları", cmd_syslog },
     { "whoami",    0,               "whoami                  oturum bilgisi",           cmd_whoami },
     { "logout",    0,               "logout                  oturumu kapat",            cmd_logout },
     { "passwd",    0,               "passwd                  kendi şifreni değiştir",   cmd_passwd },
@@ -493,6 +539,17 @@ static void cmd_help(int argc, char **argv)
 /**
  * @brief Bir komut satırını yorumlar ve yetkiyi denetleyerek çalıştırır.
  */
+static void execute(char *line);
+
+/** @brief Komut metnini (kopyalayarak) çalıştırır; menü bu yolla komutları kullanır. */
+void console_exec(const char *cmdline)
+{
+    char line[CONSOLE_LINE_MAX];
+
+    snprintf(line, sizeof line, "%s", cmdline);
+    execute(line);
+}
+
 static void execute(char *line)
 {
     char *argv[CONSOLE_ARGV_MAX];
@@ -524,7 +581,17 @@ static void console_task(void *arg)
     for (;;) {
         if (!s_sess.logged_in) {
             login_prompt();
+            s_want_menu = s_sess.logged_in;         /* girişten sonra menü açılır */
             continue;
+        }
+        if (s_want_menu) {
+            s_want_menu = false;
+            if (console_menu_run() == MENU_EXIT_LOGOUT) {
+                console_logout();
+                console_printf("Oturum kapatıldı\n");
+                continue;
+            }
+            console_printf("Komut satırı. Menüye dönmek için 'menu', komutlar için 'help'.\n");
         }
         console_printf("%s@h723> ", s_sess.user);
         if (console_read_line(line, sizeof line, false, CONSOLE_IDLE_MS) < 0) {

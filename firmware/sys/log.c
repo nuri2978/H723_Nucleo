@@ -22,6 +22,12 @@ static SemaphoreHandle_t    s_mutex;
 static StreamBufferHandle_t s_rx;
 static volatile bool        s_quiet;
 
+/* Son log satırları (menü açıkken UART'a yazılmayan satırlar dahil) */
+#define LOG_HIST_LINES 48
+#define LOG_HIST_LEN   100
+static char     s_hist[LOG_HIST_LINES][LOG_HIST_LEN];
+static uint32_t s_hist_seq;                 /* yazılan son satırın numarası (1'den başlar) */
+
 /**
  * @brief USART3 pinlerini (PD8/PD9, AF7) ve periferi yapılandırır.
  */
@@ -126,6 +132,63 @@ void log_set_quiet(bool quiet)
     s_quiet = quiet;
 }
 
+/** @brief Sistem logu şu an susturulmuş mu? */
+bool log_is_quiet(void)
+{
+    return s_quiet;
+}
+
+/**
+ * @brief Satırı geçmiş halkasına ekler (zamanlayıcı çalışıyorsa kritik bölgede).
+ */
+static void hist_add(const char *line, int len)
+{
+    const bool rtos = (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING);
+    char *dst;
+
+    if (len >= LOG_HIST_LEN) {
+        len = LOG_HIST_LEN - 1;
+    }
+    if (rtos) {
+        vTaskSuspendAll();
+    }
+    s_hist_seq++;
+    dst = s_hist[s_hist_seq % LOG_HIST_LINES];
+    memcpy(dst, line, (size_t)len);
+    dst[len] = '\0';
+    if (rtos) {
+        (void)xTaskResumeAll();
+    }
+}
+
+/**
+ * @brief Geçmişteki seq > *since olan ilk satırı kopyalar.
+ * @return Satır bulunduysa true (*since ilerletilir)
+ */
+bool log_history_next(uint32_t *since, char *out, size_t cap)
+{
+    bool found = false;
+
+    vTaskSuspendAll();
+    if (*since < s_hist_seq) {
+        const uint32_t oldest = (s_hist_seq > LOG_HIST_LINES) ? s_hist_seq - LOG_HIST_LINES + 1U : 1U;
+        if (*since < oldest - 1U) {
+            *since = oldest - 1U;
+        }
+        (*since)++;
+        snprintf(out, cap, "%s", s_hist[*since % LOG_HIST_LINES]);
+        found = true;
+    }
+    (void)xTaskResumeAll();
+    return found;
+}
+
+/** @brief Konsol giriş buffer'ında bekleyen bayt var mı (yapıştırma algılama)? */
+bool log_rx_pending(void)
+{
+    return xStreamBufferBytesAvailable(s_rx) > 0U;
+}
+
 /**
  * @brief Konsol giriş buffer'ını boşaltır (bekleyen karakterleri atar).
  */
@@ -144,9 +207,6 @@ void log_printf(const char *fmt, ...)
     uint32_t ms = HAL_GetTick();
     int n;
 
-    if (s_quiet) {
-        return;
-    }
     n = snprintf(line, sizeof line, "[%5lu.%03lu] ", (unsigned long)(ms / 1000U),
                      (unsigned long)(ms % 1000U));
 
@@ -160,6 +220,10 @@ void log_printf(const char *fmt, ...)
     /* Mesaj zaten '\n' ile bitiyorsa tekrar ekleme. */
     if (n > 0 && line[n - 1] == '\n') {
         n--;
+    }
+    hist_add(line, n);
+    if (s_quiet) {
+        return;                         /* menü/YMODEM açık: yalnızca geçmişe yazıldı */
     }
     line[n++] = '\r';
     line[n++] = '\n';

@@ -19,12 +19,69 @@ STM32_Programmer_CLI -c port=SWD -w h723_uart_demo.hex -v -rst
 
 ## Terminal ayarları
 
-ST-Link sanal COM portu: **115200 8N1**, akış kontrolü yok.
+ST-Link sanal COM portu: **115200 8N1**, akış kontrolü **yok** (XON/XOFF açıksa Ctrl+S çalışmaz).
 
-- Tera Term: Ayarlar > Terminal > Yeni satır > Alma: `AUTO`, Gönderme: `CR`; Yerel yankı kapalı.
-- PuTTY de olur. Ancak YMODEM ile dosya göndermek için Tera Term ya da ExtraPuTTY gerekir.
+- Tera Term (önerilen):
+  - Ayarlar > Terminal: boyut **80x24** (ya da daha büyük), Yeni satır Alma `AUTO`, Gönderme `CR`, Yerel yankı kapalı, kodlama **UTF-8**.
+  - Ayarlar > Seri port: Akış kontrolü `none`.
+- PuTTY de olur (Connection > Serial > Flow control: None; Window > Translation: UTF-8). Ancak YMODEM için Tera Term ya da ExtraPuTTY gerekir.
 
-Renkli çıktı için ANSI desteği gerekir (Tera Term ve PuTTY'de vardır).
+Menü, renkler ve kutu çizgileri için ANSI ve UTF-8 desteği gerekir (Tera Term ve PuTTY'de vardır).
+
+## BIOS tarzı menü
+
+Açılışta sistem bilgileri yine akar. Giriş yapınca tam ekran menü açılır:
+
+```
+  H723 Nucleo  ·  UART Yönetim Menüsü                      admin (admin)
+  Ana   Script'ler   Pinler   Kullanıcılar   Sistem   Çıkış
+───────────────────────────────────────────────────────┬────────────────────────
+ Sistem bilgisi                                         │ Sistem bilgisi
+   Firmware      v0.1.0 (2026-12-02), UART demo         │ saniyede bir
+   İşlemci       STM32H723ZG @ 550 MHz                  │ güncellenir.
+   CPU yükü      %3.2                                   │
+   ...
+───────────────────────────────────────────────────────┴────────────────────────
+  ←→ Sekme   ↑↓ Seç   Enter Aç   Esc Çıkış   ^L Ekranı yenile
+```
+
+| Tuş | İşlev |
+|---|---|
+| ← → (veya Tab) | Sekme değiştir |
+| ↑ ↓ | Öğe seç (sağda öğenin açıklaması görünür) |
+| Enter | Aç / çalıştır |
+| Esc | Pencereyi kapat; ana ekranda oturumu kapat |
+| Ctrl+L | Ekran bozulursa yeniden çiz |
+
+**Sekmeler**
+
+- **Ana:** firmware, işlemci, CPU yükü, sıcaklık, bellek, çalışma süresi, reset nedeni, saat, çalışan script. Bilgiler saniyede bir güncellenir.
+- **Script'ler:** liste; script'in üzerinde Enter'a basınca şu işlemler açılır: Çalıştır/Durdur, Düzenle (editör), Kodu görüntüle, YMODEM ile güncelle, Açıklama, Autorun, Sil.
+  - Ayrıca: Yeni script yaz, YMODEM ile .lua yükle, Çalışan script'i izle/durdur, Çıktı geçmişi.
+- **Pinler:** tüm portların anlık haritası (serbest / script / sistem / kilitli).
+- **Kullanıcılar:** kullanıcı ekle/sil, rol ve şifre değiştir, operator/viewer rol yetkileri (işaretli liste), kendi şifren.
+- **Sistem:** tarih/saat, heartbeat LED, görev listesi, sistem günlüğü, yeniden başlat, fabrika ayarları.
+- **Çıkış:** oturumu kapat ya da klasik komut satırına geç (menüye dönmek için `menu`).
+
+Menü açıkken sistem log satırları ekrana basılmaz (görüntüyü bozmasın diye); **Sistem > Sistem günlüğü**'nde görülür.
+
+## Script editörü
+
+**Script'ler > Yeni script yaz** ya da bir script'in üzerinde **Düzenle** tam ekran editörü açar:
+
+| Tuş | İşlev |
+|---|---|
+| Oklar, Home/End, PgUp/PgDn | Gezinme |
+| Enter | Yeni satır (önceki satırın girintisi korunur) |
+| Tab | 4 boşluk |
+| Backspace / Del | Sil |
+| **Ctrl+S** (veya Ctrl+O) | Kaydet + sözdizimi kontrolü (hata varsa satırına gider) |
+| **Ctrl+R** (veya F5) | Kaydet ve çalıştır; çıktı canlı görünür, bitince editöre dönülür |
+| Ctrl+K | Satırı sil |
+| Ctrl+G | Satıra git |
+| Esc (veya Ctrl+X) | Çık (kaydedilmemişse sorar) |
+
+Kod yapıştırılabilir (en fazla 16 KB). Yapıştırmada girinti iki katına çıkmaz.
 
 ## Giriş
 
@@ -35,11 +92,15 @@ Hoş geldin admin (admin). Komutlar için 'help'.
 admin@h723>
 ```
 
-## Komutlar
+## Komut satırı (CLI)
+
+Menüdeki **Çıkış > Komut satırına geç** ile eski komut satırı kullanılabilir. `menu` yazınca menüye dönülür.
 
 | Komut | Açıklama |
 |---|---|
 | `help` | Yetkinizin olduğu komutlar |
+| `menu` | BIOS tarzı menüye dön |
+| `syslog` | Son sistem log satırları |
 | `sysinfo`, `tasks` | Sistem özeti (CPU, sıcaklık, heap, reset nedeni), task tablosu |
 | `date [YYYY-MM-DD HH:MM]` | Saati göster / ayarla (ağ olmadığı için SNTP yok) |
 | `heartbeat stop\|start` | LD1 yeşil LED'i serbest bırak / geri al |
@@ -61,7 +122,7 @@ admin@h723>
 | `passwd`, `whoami`, `logout` | Oturum |
 | `reboot`, `factory` | Yeniden başlat / fabrika ayarları (onay ister) |
 
-## Örnek oturum
+## Örnek oturum (komut satırı)
 
 ```
 admin@h723> script new blink

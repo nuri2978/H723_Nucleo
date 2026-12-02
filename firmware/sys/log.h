@@ -7,6 +7,7 @@
 
 #include <stdarg.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /** @brief USART3'ü 115200-8N1 olarak başlatır. Zamanlayıcıdan önce çağrılmalı. */
@@ -30,6 +31,18 @@ int log_getc(uint32_t timeout_ms);
 
 /** @brief true iken log_printf satırları atılır (konsol ham çıktısı etkilenmez). */
 void log_set_quiet(bool quiet);
+
+/** @brief Sistem logu susturulmuş mu? */
+bool log_is_quiet(void);
+
+/**
+ * @brief Log geçmişinde seq > *since olan ilk satırı verir (son 48 satır tutulur).
+ * @return Satır bulunduysa true; *since ilerletilir
+ */
+bool log_history_next(uint32_t *since, char *out, size_t cap);
+
+/** @brief Konsol giriş buffer'ında bekleyen bayt var mı? */
+bool log_rx_pending(void);
 
 /** @brief Konsol giriş buffer'ındaki bekleyen karakterleri atar. */
 void log_rx_flush(void);

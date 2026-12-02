@@ -41,6 +41,18 @@ const char *console_user(void);
  */
 int console_read_line(char *buf, size_t cap, bool hidden, uint32_t timeout_ms);
 
+/** @brief Oturum açmış kullanıcının rolü ("" = yok). */
+const char *console_role(void);
+
+/** @brief Oturumun yetki maskesi. */
+perm_mask_t console_perms(void);
+
+/** @brief Oturumu kapatır. */
+void console_logout(void);
+
+/** @brief Bir terminal komutunu (yetki denetimiyle) çalıştırır, ör. "script run 3". */
+void console_exec(const char *cmdline);
+
 /** @brief Oturumun yetkisi var mı? Yoksa "Yetki yok" yazar. */
 bool console_require(perm_mask_t perm);
 
