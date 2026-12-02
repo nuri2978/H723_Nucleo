@@ -86,7 +86,7 @@ const struct fal_flash_dev g_flash_storage_dev = {
 };
 
 /**
- * @brief FlashDB/FAL log çıktısı; "\\n" -> "\\r\\n" çevrilerek UART'a yazılır.
+ * @brief FlashDB/FAL log çıktısı; "\n" -> "\r\n" çevrilerek UART'a yazılır.
  */
 void storage_printf(const char *fmt, ...)
 {
