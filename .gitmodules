@@ -10,12 +10,6 @@
 [submodule "third_party/FreeRTOS-Kernel"]
 	path = third_party/FreeRTOS-Kernel
 	url = https://github.com/FreeRTOS/FreeRTOS-Kernel.git
-[submodule "third_party/lwip"]
-	path = third_party/lwip
-	url = https://github.com/lwip-tcpip/lwip.git
-[submodule "third_party/lan8742"]
-	path = third_party/lan8742
-	url = https://github.com/STMicroelectronics/stm32-lan8742.git
 [submodule "third_party/FlashDB"]
 	path = third_party/FlashDB
 	url = https://github.com/armink/FlashDB.git

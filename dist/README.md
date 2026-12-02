@@ -1,12 +1,19 @@
-# Hazır derlenmiş dosyalar (Lua + ADC/DAC/PWM/I2C/SPI/UART)
+# Hazır derlenmiş dosyalar (STM32H7 / NUCLEO-H723ZG)
 
 | Dosya | Ne için |
 |---|---|
-| `h723_full.hex` | İlk yükleme: bootloader + uygulama. `STM32_Programmer_CLI -c port=SWD -e all -w h723_full.hex -v -rst` |
-| `h723_fw_app.bin` | YMODEM güncellemesi (terminalde `update` -> menüde `y`) |
-| `h723_fw.hex` | Bootloader'sız uygulama (0x08000000) |
-| `h723_bl.hex` | Yalnızca bootloader |
+| `full.hex` | **İlk yükleme:** bootloader + imzalı örnek uygulama. `STM32_Programmer_CLI -c port=SWD -w full.hex -v -rst` |
+| `bootloader.hex` | Yalnızca bootloader (0x08000000, 256 KB) |
+| `app_blinky_signed.bin` | Örnek uygulama: menüde **Uygulama > YMODEM ile güncelle** ile gönderilir |
+
+- `-e all` **kullanmayın**; kullanıcılar ve script'ler (flash sektör 5-7) silinir.
+- Terminal: ST-Link COM portu, 115200 8N1, akış kontrolü yok, UTF-8, 80x24.
+- Açılışta 30 sn içinde bir tuşa basın; giriş: `admin` / `admin123` (değiştirmediyseniz).
+- Örnek uygulamada `b` tuşu bootloader menüsüne döner.
+- PuTTY/MobaXterm ile YMODEM göndermek için: `python tools/ymodem_send.py COM5 app_blinky_signed.bin`
+  (önce terminal oturumunu kapatın).
+
+Örnek Lua script'leri: `script/` klasöründe. Menüde **Script > Yeni script yaz**
+ile editöre yapıştırın ya da **YMODEM ile .lua yükle** ile gönderin.
 
 Kartta henüz test edilmedi.
-
-Örnek Lua script'leri: `script/` klasöründe; web arayüzünde editöre yapıştırıp ▶ Çalıştır.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-gen_pinmap.py - STM32H723ZG pin fonksiyon tablosunu üretir (firmware/script/pinmap_h723.h).
+gen_pinmap.py - STM32H723ZG pin fonksiyon tablosunu üretir (port/stm32h7/pinmap_h723.h).
 
 Kaynak: ST'nin resmi pin veritabanı (CubeMX'in de kullandığı)
   https://github.com/STMicroelectronics/STM32_open_pin_data

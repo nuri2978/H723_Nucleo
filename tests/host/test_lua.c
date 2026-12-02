@@ -83,7 +83,7 @@ void script_log_add(script_log_class_t c, const char *t) { (void)c; if (g_log_n 
 bool script_stop_requested(void) { return g_stop_after >= 0 && g_sleeps >= g_stop_after; }
 void script_sleep_ms(uint32_t ms) { g_ms += ms; g_sleeps++; }
 uint32_t script_uptime_ms(void) { return g_ms; }
-unsigned int h723_lua_seed(void) { return 12345U; }
+unsigned int lua_port_seed(void) { return 12345U; }
 
 /** @brief Test durumunu sıfırlar; stop_after: kaç uykudan sonra durdurulsun (-1: hiç). */
 static void reset_state(int stop_after)

@@ -1,152 +1,233 @@
-# NUCLEO-H723ZG Web Konsolu + Lua Script Motoru
+# STM32 Gelişmiş Bootloader: FreeRTOS + Lua + UART Menü
 
-STM32H723ZG (Cortex-M7) için FreeRTOS + lwIP tabanlı firmware. Ethernet üzerinden
-gzip'li bir web arayüzü (`web/index.html`) ve JSON REST API sunar. PC'de
-Web editörüne yazılan Lua script'lerini kart üzerinde doğrudan çalıştırır.
+STM32 serileri için **taşınabilir** bir bootloader. Açılışta sistem bilgilerini
+yazar ve 30 sn geri sayar. Bu sürede UART'tan bir tuşa basılmazsa flash'taki
+**ana uygulamayı** (ayrı bir firmware) başlatır. Tuşa basılırsa kullanıcı girişi
+ister ve BIOS tarzı bir menü açar. Menüden şunlar yapılır:
 
-**Özellikler**
+- **Uygulama:** durumunu görme (sürüm, boyut, CRC), başlatma, **YMODEM ile güncelleme**, silme.
+- **Script'ler:** Lua 5.4 script'leri yazma (tam ekran editör), YMODEM ile yükleme, çalıştırma ve çıktıyı canlı izleme.
+- **Görevler, Günlük, Pinler:** FreeRTOS görevleri, sistem günlüğü ve pin haritası, hepsi canlı.
+- **Kullanıcılar:** rollere dayalı yetki (admin / operator / viewer), PBKDF2 ile saklanan şifreler.
+- **Sistem:** saat, heartbeat LED, yeniden başlatma, fabrika ayarları, komut satırı (CLI).
 
-- Web arayüzü ve REST API: oturum, RBAC, kullanıcılar, roller, script'ler, ağ
-- UART terminali: web ile aynı kullanıcı veritabanını ve yetkileri kullanır
-- Lua 5.4 script motoru: editöre yazılan kod derleme adımı olmadan çalışır; pin yöneticisi
-- Kalıcı depolama: dahili flash'ta FlashDB KVDB
-- Güvenli ağ ayarı uygulama (60 sn rollback) ve DHCP yedeği
-- B1 butonu ile fabrika ayarlarına dönüş
+Bootloader'ın kendisi FreeRTOS üzerinde çalışır. Yönetim yalnızca bir UART
+(ST-Link sanal COM portu) üzerinden yapılır. Ağ ya da web arayüzü yoktur.
 
-Varsayılan giriş: **`admin` / `admin123`** (ilk girişten sonra değiştirin).
-Varsayılan adres: **`http://192.168.10.50/`**
+```
+core/   donanımdan bağımsız kod (FreeRTOS, Lua, menü, YMODEM, kullanıcılar, depolama)
+port/   donanım katmanı: port.h sözleşmesi + port/<seri>/ uygulaması
+          stm32h7/   NUCLEO-H723ZG (hazır)
+          stm32/     STM32 HAL ailesi için ortak kod (pin yöneticisi)
+examples/  bootloader arkasına yüklenen örnek uygulama (stm32h7_blinky)
+tools/     app_image.py (imzalama), ymodem_send.py (PuTTY/MobaXterm için), gen_pinmap.py
+```
+
+Hedef seriler: **H7** (hazır), **F4** ve **F7** (port katmanı sırada, bkz. [Yeni seriye port](#10-yeni-bir-seriye-port-etme)).
 
 ---
 
-## 1. Derleme
+## 1. Flash yerleşimi (STM32H723ZG, 1 MB)
 
-### Gerekenler
+| Adres | Boyut | Sektör | İçerik |
+|---|---|---|---|
+| `0x08000000` | 256 KB | 0-1 | **Bootloader** (bu proje, ~244 KB) |
+| `0x08040000` | 384 KB | 2-4 | **Uygulama** (ana yazılım, YMODEM ile güncellenir) |
+| `0x080A0000` | 384 KB | 5-7 | **Depolama**: kullanıcılar, roller, script'ler (FlashDB) |
 
-| Araç | Sürüm | Not |
-|---|---|---|
-| arm-none-eabi-gcc | 12+ | 13.2 ile test edildi |
-| CMake | 3.22+ | |
-| Ninja | herhangi | |
-| Python | 3.8+ | `tools/html2c.py` |
+Değerler `port/stm32h7/port_config.h` dosyasındadır. Depolama alanı önceki
+sürümlerle aynı yerdedir: `-e all` kullanılmazsa kullanıcılar ve script'ler korunur.
 
-### Adımlar
+## 2. Derleme
+
+Gerekenler: `arm-none-eabi-gcc` (13.x), CMake ≥ 3.22, Ninja, Python 3.
 
 ```bash
-git clone --recursive https://github.com/nuri2978/H723_Nucleo.git
-cd H723_Nucleo
-git submodule update --init --recursive   # --recursive unutulduysa
-
-cmake --preset release
-cmake --build --preset release
+git submodule update --init --recursive
+cmake --preset stm32h7
+cmake --build build/stm32h7
 ```
 
-Çıktılar `build/release/` altında: `h723_fw.elf`, `h723_fw.bin`, `h723_fw.hex`, `h723_fw.map`.
+Çıktılar (`build/stm32h7/`):
 
-| Preset | Açıklama |
+| Dosya | Ne için |
 |---|---|
-| `debug` | `-Og -g3`, uygulama 0x08000000 |
-| `release` | `-O2`, uygulama 0x08000000 |
-| `release-bl` | `-O2`, uygulama bootloader arkasında (0x08020000) + imzalı imaj ve birleşik HEX |
+| `bootloader.hex` | Yalnızca bootloader (0x08000000) |
+| `full.hex` | Bootloader + imzalı örnek uygulama: **ilk yükleme** |
+| `app_blinky_signed.bin` | Örnek uygulama: menüden **YMODEM ile gönderilir** |
 
-Build sırasında `web/index.html`, `tools/html2c.py` ile gzip'lenip
-`build/<preset>/generated/web_index.h` dosyasına çevrilir (`add_custom_command`).
-`const MOCK = true` otomatik olarak `false` yapılır ve içerikten bir ETag üretilir.
+Release derlemesi `-Os -flto` kullanır. Bootloader'ın 256 KB'a sığması için
+newlib'in kullanılmayan `strerror` tablosu ve C++ unwind kodu bağlanmaz
+(`core/cortexm/syscalls.c`).
 
 ### Karta yükleme
 
-Bootloader'sız (`debug` / `release`):
-
 ```bash
-STM32_Programmer_CLI -c port=SWD -w build/release/h723_fw.hex -v -rst
+STM32_Programmer_CLI -c port=SWD -w full.hex -v -rst
 ```
 
-Bootloader'lı (`release-bl`), ilk kez ST-Link ile:
+`-e all` **kullanmayın**; kullanıcılar ve script'ler silinir. Hazır derlenmiş
+dosyalar [`dist/`](dist/) klasöründedir.
 
-```bash
-STM32_Programmer_CLI -c port=SWD -w build/release-bl/h723_full.hex -v -rst
+H723 550 MHz'e yalnızca **CPUFREQ_BOOST** option bit'i set iken çıkar; değilse
+520 MHz'de çalışır. Bit'i bir kez set etmek için: `STM32_Programmer_CLI -c port=SWD -ob CPUFREQ_BOOST=1`
+
+## 3. Terminal ayarları
+
+ST-Link sanal COM portu: **115200 8N1**, akış kontrolü **yok**, kodlama **UTF-8**,
+ekran en az **80x24**. Menü için ANSI renk ve kutu çizgisi desteği gerekir.
+
+| Program | Menü | YMODEM gönderimi |
+|---|---|---|
+| Tera Term | ✔ | ✔ Dosya > Aktarım > YMODEM > Gönder |
+| ExtraPuTTY | ✔ | ✔ File Transfer > Ymodem > Send |
+| PuTTY, MobaXterm | ✔ | ✘ yok: [`tools/ymodem_send.py`](tools/ymodem_send.py) kullanın |
+
+PuTTY: Connection > Serial > Flow control `None`; Window > Translation `UTF-8`.
+
+## 4. Açılış akışı
+
+```
+Reset
+ ├─ RAM'de "JUMP" isteği var ve uygulama geçerli mi? ── evet ─▶ uygulamaya atla
+ │      (bootloader önceki açılışta bıraktı; hiçbir çevre birimi başlatılmadan)
+ ▼
+Bootloader açılır: saat, konsol, depolama, kullanıcılar, Lua motoru, log satırları
+ ├─ Uygulama geçersiz ya da "STAY" isteği var ─▶ geri sayım yok, menüde kalınır
+ ▼
+"Bootloader menüsü için bir tuşa basın... 30 sn"
+ ├─ tuşa basılmadı ─▶ "JUMP" isteği yazılır, reset ─▶ uygulama
+ ▼
+Giriş (60 sn hiçbir şey yazılmazsa geri sayım yeniden başlar)
+ ▼
+BIOS menüsü
 ```
 
-Sonraki güncellemeler UART üzerinden YMODEM ile yapılabilir (bkz. 2. bölüm).
+- Uygulamaya geçiş **reset üzerinden** yapılır. Böylece uygulama, bootloader'ın açtığı saat, kesme ve çevre birimi ayarlarını devralmaz; kart yeni açılmış gibi başlar.
+- Geçişten önce çalışan script durdurulur ve pinleri serbest bırakılır.
+- İstek kelimesi, sistem reset'inde içeriği korunan RAM'de durur (H7: SRAM4 `0x38000000`) ve ters kopyasıyla doğrulanır. Güç kesilince kaybolur; o durumda normal açılış olur.
+- Uygulama bootloader'a dönmek isterse `BOOT_REQ_STAY` yazıp reset atar (örnek uygulamada `b` tuşu). Bu durumda geri sayım yapılmaz.
+- Oturum kapatılırsa (ya da 30 dk işlem yapılmazsa) giriş ekranına dönülür. 60 sn sonra geri sayım yeniden başlar; kart gözetimsiz kalsa da uygulama açılır.
+- Açılışta kullanıcı butonu 5 sn basılı tutulursa kullanıcılar fabrika ayarına döner (`admin` / `admin123`). Script'ler ve uygulama korunur.
 
-UART logu ve terminal: ST-Link VCP, **115200-8N1**.
+## 5. Menü
 
-### 550 MHz
-
-H723 550 MHz'e yalnızca **CPUFREQ_BOOST** option bit'i set iken çıkabilir. Bit set
-değilse firmware 520 MHz'de çalışır (açılış logunda yazar). Bit'i bir kez set etmek için:
-
-```bash
-STM32_Programmer_CLI -c port=SWD -ob CPUFREQ_BOOST=1
+```
+  NUCLEO-H723ZG  ·  Bootloader Menüsü                            admin (admin)
+  Ana   Uygulama   Script   Görevler   Günlük   Pinler   Kullanıcı   Sistem
+────────────────────────────────────────────────────────┬───────────────────────
+ Uygulama (ana yazılım)                                 │ Önce alan silinir,
+   Durum         Geçerli                                │ sonra imzalı .bin
+   Sürüm         blinky-1.0                             │ YMODEM ile gönderilir
+   Boyut / CRC   2212 bayt / A3AD0823                   │ ...
+   Flash alanı   0x08040000, 384 KB                     │
+ İşlemler                                               │
+   Uygulamayı başlat                                    │
+   YMODEM ile güncelle                                  │
+   Uygulamayı sil                                       │
+────────────────────────────────────────────────────────┴───────────────────────
+  ←→ Sekme   ↑↓ Seç   Enter Aç   Esc Çıkış   ^L Ekranı yenile
 ```
 
-### PC birim testleri
+**Bütün sayfalar canlıdır.** Her sekmenin kendi yenileme aralığı vardır
+(Günlük 250 ms, Pinler 500 ms, diğerleri 1 sn). Satır önbelleği sayesinde
+terminale yalnızca değişen satırlar gönderilir; ekran titremez ve UART'ı meşgul
+etmez.
 
-```bash
-cmake -S tests/host -B build/host -G Ninja
-cmake --build build/host && ctest --test-dir build/host --output-on-failure
-```
-
-| Test | Kapsam |
+| Sekme | İçerik |
 |---|---|
-| `util` | JSON yazıcı/okuyucu, IP/MAC biçimleri, zaman dönüşümü, ağ doğrulama kuralları |
-| `crypto` | SHA-256 (FIPS), HMAC (RFC 4231), PBKDF2-HMAC-SHA256 test vektörleri |
-| `ymodem` | YMODEM alıcısı tepkisel bir gönderici simülatörüyle: bozuk blokta NAK ve yeniden gönderim, çift EOT, boyut reddi, zaman aşımı; CRC-32/CRC-16 vektörleri |
-| `lua` | Gerçek Lua çekirdeği + `lua_api.c` + `lua_periph.c`: tüm örnek script'ler (`script/*.lua`), API'siz sonsuz döngünün durdurulması, satır numaralı hatalar, kilitli pin reddi, bellek sınırı, kapalı dosya/bytecode yükleyicileri; sahte I2C/SPI/UART ile nesne metotları ve veri dönüşümleri; ST verisinden üretilen pin tablosu (PB8 → I2C1 AF4 / I2C4 AF6 vb.) |
+| Ana | Bootloader sürümü, işlemci ve saat, uygulama durumu, CPU yükü, sıcaklık, heap, çalışma süresi, reset nedeni, saat, çalışan script |
+| Uygulama | Durum, sürüm, boyut/CRC; başlat, YMODEM ile güncelle, sil (`firmware` yetkisi) |
+| Script | Script listesi; Enter: çalıştır/durdur, düzenle, görüntüle, YMODEM ile güncelle, açıklama, sil. Yeni script yaz, .lua yükle, çalışan script'i izle, çıktı geçmişi |
+| Görevler | FreeRTOS görevleri: durum, öncelik, boş stack, CPU% çubuğu (canlı) |
+| Günlük | Sistem log satırları (canlı). Menü açıkken log satırları ekrana basılmaz, burada görünür |
+| Pinler | Tüm portların sahiplik haritası (serbest / script / sistem / kilitli) |
+| Kullanıcı | Kullanıcı ekle/sil, rol ve şifre değiştir, operator/viewer yetkileri, kendi şifren |
+| Sistem | Tarih/saat, heartbeat LED, yeniden başlat, fabrika ayarları, komut satırı, oturumu kapat |
 
----
+Script çalıştırıldığında çıktısı menünün içinde canlı akar: **Ctrl+C / S** durdurur,
+**Esc / Q** geri döner (script arka planda sürer; Script > Çalışan script'i izle).
 
-## 2. Bootloader ve YMODEM güncelleme
+Script editörünün tuşları: oklar, Home/End, PgUp/PgDn ile gezinme; **Ctrl+S**
+kaydet + sözdizimi denetimi; **Ctrl+R** (F5) kaydet ve çalıştır; Ctrl+K satırı sil;
+Ctrl+G satıra git; Esc çık. Kod yapıştırılabilir (en fazla 16 KB).
 
-Bootloader sektör 0'da (128 KB) çalışır. RTOS kullanmaz, saat HSI 64 MHz'dir ve
-ST-Link VCP (USART3, 115200-8N1) üzerinden konuşur. Yaklaşık 15 KB yer kaplar.
+### Komut satırı (CLI)
 
-### Açılış kararı
+**Sistem > Komut satırına geç** ile açılır. `menu` yazınca menüye dönülür.
 
-| Durum | Davranış |
+| Komut | Açıklama |
 |---|---|
-| Uygulamada `update` komutu verildi (SRAM4 bayrağı) | Menü |
-| Uygulama imajı geçersiz (başlık, CRC, SP/PC) | Menü |
-| Açılışta 500 ms içinde `u` tuşuna basıldı (kurtarma) | Menü |
-| Diğer durumlar | Uygulama başlatılır |
+| `app [info\|start\|update\|erase] [-y]` | Uygulama durumu / başlat / YMODEM ile güncelle / sil |
+| `script list\|show\|new\|edit\|upload\|desc\|del\|run\|follow\|stop\|status\|log` | Script yönetimi |
+| `user list\|add\|del\|role\|passwd`, `roles` | Kullanıcı ve rol yönetimi |
+| `sysinfo`, `tasks`, `syslog`, `pins` | Tanılama |
+| `date [YYYY-MM-DD HH:MM]`, `heartbeat stop\|start` | Ayarlar |
+| `passwd`, `whoami`, `logout`, `reboot`, `factory`, `help` | Oturum ve bakım |
 
-Menüde şu tuşlar kullanılır:
+### Yetkiler
 
-| Tuş | İşlev |
+| Yetki | Ne sağlar |
 |---|---|
-| `y` | YMODEM ile yükle |
-| `b` | Uygulamayı başlat |
-| `i` | Bilgi |
-| `r` | Reset |
+| `dash` | Sistem bilgisi, görevler, günlük |
+| `script_view` / `script_edit` / `script_run` | Script görme / yazma-silme / çalıştırma |
+| `users` | Kullanıcı yönetimi, saat, yeniden başlatma, fabrika ayarları |
+| `firmware` | Uygulamayı başlatma, güncelleme, silme |
 
-### Güncelleme adımları
+`admin` tüm yetkilere sahiptir. `operator` ve `viewer` yetkileri menüden işaretlenir.
 
-1. Terminalde admin olarak giriş yapın ve `update` yazın. Kart bootloader'a geçer.
-2. Menüde `y` tuşuna basın. Bootloader `C` karakterleri göndermeye başlar.
-3. `build/release-bl/h723_fw_app.bin` dosyasını YMODEM ile gönderin:
-   - Tera Term: *File → Transfer → YMODEM → Send*
-   - Linux (lrzsz): `sb h723_fw_app.bin < /dev/ttyACM0 > /dev/ttyACM0`
-4. Aktarım bitince imaj doğrulanır ve uygulama başlatılır.
+## 6. Uygulama güncelleme (YMODEM)
 
-### İmaj bütünlüğü
+1. Menüde **Uygulama > YMODEM ile güncelle** (CLI: `app update`). Onaydan sonra uygulama alanı silinir.
+2. "İmzalı uygulama .bin dosyasını YMODEM ile gönderin" yazısı gelince 60 sn içinde gönderin:
+   - **Tera Term:** Dosya > Aktarım > YMODEM > Gönder → `app_blinky_signed.bin`
+   - **ExtraPuTTY:** File Transfer > Ymodem > Send
+   - **PuTTY / MobaXterm:** oturumu kapatın (port serbest kalsın), sonra
+     ```bash
+     pip install pyserial
+     python tools/ymodem_send.py COM5 app_blinky_signed.bin
+     ```
+     Bitince terminali yeniden açıp Enter'a basın.
+3. Bloklar doğrudan flash'a yazılır. Bitince boyut, vektör tablosu ve **CRC32** doğrulanır, sonuç ekrana yazılır.
 
-- `tools/app_image.py`, imajın 0x400 ofsetindeki başlığa (`common/app_header.h`) boyut ve CRC32 yazar.
-- Bootloader her açılışta CRC'yi kontrol eder. Yarım kalan bir yükleme CRC'den geçmez; uygulama başlatılmaz ve menü açılır.
-- Debugger ile doğrudan yüklenen (imzasız) ELF'lerde başlıkta `NO_CRC` bayrağı vardır. Bootloader bu durumda yalnızca başlık ve vektörleri kontrol eder.
+İmzasız ya da yanlış dosya (ör. `.hex`) ilk blokta reddedilir. Aktarım yarıda
+kalırsa uygulama geçersiz sayılır ve bootloader menüde kalır, yani yarım imaj
+asla başlatılmaz. Aynı yolla `.lua` dosyaları da yüklenebilir (Script > YMODEM ile .lua yükle).
 
-### Flash koruması
+## 7. Kendi uygulamanızı yazmak
 
-- Bootloader yalnızca sektör 1–4'ü (uygulama) siler.
-- Sektörler veri geldikçe silinir. Böylece her ACK gecikmesi tek bir sektör silme süresiyle sınırlı kalır.
-- Sektör 0 (bootloader) ve sektör 5–7 (FlashDB: kullanıcılar, ayarlar, script'ler) hiç silinmez. Güncelleme ayarları korur.
+Uygulama, bootloader'dan bağımsız sıradan bir firmware'dir (HAL, RTOS ya da
+bare-metal olabilir). Bootloader'ın onu tanıması için üç şey gerekir. Örnek:
+[`examples/stm32h7_blinky/`](examples/stm32h7_blinky/).
 
----
+1. **Bağlama adresi:** linker script'te FLASH `ORIGIN = 0x08040000` (`PORT_APP_BASE`), en fazla 384 KB.
+2. **Başlık:** vektör tablosundan sonra, imajın **0x400** ofsetinde `app_header_t` ([`core/boot/app_header.h`](core/boot/app_header.h)):
+   ```c
+   __attribute__((section(".app_header"), used))
+   const app_header_t g_app_header = {
+       .magic = APP_HEADER_MAGIC, .flags = APP_HDR_FLAG_NO_CRC, .version = "v1.2.3",
+   };
+   ```
+   Linker script'te: `.isr_vector` sonrası `. = ORIGIN(FLASH) + 0x400; KEEP(*(.app_header))`.
+3. **İmzalama:** derlemeden sonra boyut ve CRC32 yazılır:
+   ```bash
+   arm-none-eabi-objcopy -O binary app.elf app.bin
+   python3 tools/app_image.py sign app.bin app_signed.bin app_signed.hex 0x08040000
+   ```
 
-## 3. Script'ler (Lua)
+- `SCB->VTOR` bootloader tarafından ayarlanır. Debugger ile doğrudan yüklemede de çalışması için uygulamanın kendisi de ayarlamalıdır.
+- Uygulama reset sonrası temiz durumda başlar (saat HSI; H7'de 64 MHz). Kendi saat ayarını yapmalıdır.
+- Bootloader'a dönmek için: `BOOT_FLAG->req = BOOT_REQ_STAY; BOOT_FLAG->req_inv = ~BOOT_REQ_STAY; NVIC_SystemReset();`
+- `APP_HDR_FLAG_NO_CRC` bayrağı imzalanmamış (debugger ile yüklenmiş) imajın CRC denetimini atlar. İmzalama aracı bu bayrağı temizler.
+- SRAM4'ün ilk 16 baytı (`0x38000000`) bootloader ile ortaktır; uygulama orayı başka amaçla kullanmamalıdır.
 
-Script'ler **Lua 5.4** ile doğrudan web arayüzündeki editöre yazılır. Ayrı bir
-derleme adımı yoktur: **▶ Çalıştır** kodu önce kaydeder, kart da derleyip
-çalıştırır. Sözdizimi hataları satır numarasıyla toast olarak, çalışma anı
-hataları ve `print` çıktıları alttaki konsolda görünür.
+## 8. Script'ler (Lua)
+
+Script'ler **Lua 5.4** ile menüdeki tam ekran editörde yazılır (ya da `.lua`
+dosyası YMODEM ile yüklenir). Ayrı bir derleme adımı yoktur. **Ctrl+S** kaydedip
+sözdizimini denetler (hata varsa o satıra gider), **Ctrl+R** kaydedip çalıştırır.
+`print` çıktıları ve hatalar menünün içinde canlı görünür. Script'ler yalnızca
+elle (menüden ya da `script run`) çalıştırılır; açılışta kendiliğinden çalışmaz.
 
 ```lua
 -- LD2 (sarı LED) 500 ms'de bir yanıp söner
@@ -176,7 +257,7 @@ Pin `"PB14"` biçiminde ya da `PORT_B, 14` olarak verilebilir.
 | `pin_release(pin)` | Pini eski yapılandırmasına döndürür |
 | `delay_ms(ms)` | Bekler (10 ms dilimlerle; bu sırada Durdur algılanır) |
 | `millis()` | Açılıştan beri ms |
-| `print(...)` | Web konsoluna yazar |
+| `print(...)` | Script çıktısına yazar (menüde canlı, `script log`) |
 
 Standart kütüphaneler: `string`, `table`, `math`, `utf8`, `coroutine`.
 Güvenlik için `io`, `os`, `debug`, `package`, `load`, `loadfile`, `dofile` kapalıdır.
@@ -193,7 +274,7 @@ Güvenlik için `io`, `os`, `debug`, `package`, `load`, `loadfile`, `dofile` kap
 ### Çevre birimleri
 
 Pinleri sen seçersin. Firmware, ST'nin resmi pin veritabanından üretilmiş
-tabloya (`firmware/script/pinmap_h723.h`) bakarak seçtiğin pinlere bağlanabilen
+tabloya (`port/stm32h7/pinmap_h723.h`) bakarak seçtiğin pinlere bağlanabilen
 çevre birimini (I2C1…5, SPI1…6, USART/UART, TIMx kanalı, ADC kanalı) ve AF
 numarasını kendisi bulur. Pinler uyumsuzsa açıklayıcı bir hata verir.
 
@@ -221,14 +302,14 @@ Pin tablosunu yeniden üretmek için:
 ```bash
 git clone --depth 1 https://github.com/STMicroelectronics/STM32_open_pin_data.git
 python3 tools/gen_pinmap.py STM32_open_pin_data/mcu/STM32H723ZGTx.xml \
-    STM32_open_pin_data/mcu/IP/GPIO-STM32H72_gpio_v1_0_Modes.xml firmware/script/pinmap_h723.h
+    STM32_open_pin_data/mcu/IP/GPIO-STM32H72_gpio_v1_0_Modes.xml port/stm32h7/pinmap_h723.h
 ```
 
 ### Kilitli pinler
 
 Script'ler **kilitli olanlar dışındaki tüm pinleri** kullanabilir. Kilitli
 pinlere hiçbir şekilde erişilemez: ne GPIO olarak ne de I2C/SPI/UART/PWM/ADC/DAC
-pini olarak. Liste: [`firmware/config/script_pins.h`](firmware/config/script_pins.h).
+pini olarak. Liste: [`port/stm32h7/script_pins.h`](port/stm32h7/script_pins.h).
 Bir pini kilitlemek için `PIN_LOCK(B, 5)` gibi bir satır ekle, kilidi açmak için
 satırı sil ve firmware'i yeniden derle.
 
@@ -236,207 +317,105 @@ Varsayılan kilitler (kartın çalışması için gereklidir):
 
 | Pinler | Kullanım |
 |---|---|
-| PA1 PA2 PA7 PB13 PC1 PC4 PC5 PG11 PG13 | Ethernet RMII |
-| PD8 PD9 | ST-Link VCP (konsol, bootloader YMODEM) |
+| PA1 PA2 PA7 PB13 PC1 PC4 PC5 PG11 PG13 | Ethernet RMII (kartta PHY'ye bağlı) |
+| PD8 PD9 | ST-Link VCP (konsol, YMODEM) |
 | PA13 PA14 PB3 | SWD/SWO |
 | PH0 PH1 PC14 PC15 | HSE / LSE saat |
 | PA11 PA12 | USB |
 
 LD1 (PB0) heartbeat tarafından kullanılır. Script'in bu pini alabilmesi için
-önce terminalde `heartbeat stop` çalıştırılmalıdır.
+önce **Sistem > Heartbeat LED** kapatılmalıdır (CLI: `heartbeat stop`).
 
 ---
 
-## 4. REST API
+## 9. Mimari
 
-Tüm uçlar `index.html` içindeki `real` nesnesiyle birebir aynıdır. Kimlik
-doğrulama `Authorization: Bearer <token>` başlığıyla yapılır. Token, RNG
-periferinden üretilen 128 bitlik bir değerdir; 30 dk işlem yapılmazsa oturum
-sona erer. Hata durumunda yanıt `{"error":"Türkçe mesaj"}` biçimindedir.
+### Katmanlar
 
-| Durum | Anlamı |
+`core/` hiçbir HAL ya da cihaz başlığı içermez. Donanıma yalnızca üç başlık
+üzerinden ulaşır:
+
+| Başlık | İçerik |
 |---|---|
-| 401 | Token geçersiz ya da süresi dolmuş. Arayüz login ekranına döner. |
-| 403 `Yetki yok` | Oturumun bu uca yetkisi yok. |
-| 403 (login) | Kullanıcı adı ya da şifre hatalı. 401 kullanılmaz, çünkü arayüz 401'i "oturum sona erdi" olarak yorumluyor. |
-| 429 (login) | Art arda 5 hatalı denemeden sonra IP başına artan bekleme: 5 sn, 10 sn, … en fazla 15 dk. |
+| [`port/port.h`](port/port.h) | Sözleşme: sistem (init, saat, çevrim sayacı, reset, reset nedeni, UID), konsol UART, flash silme/yazma, uygulamaya atlama, RNG, RTC, sensörler, LED'ler, buton |
+| `port_config.h` | Porta özgü sabitler: flash yerleşimi, yazma birimi, boot bayrağı adresi, heap boyutu, kart pinleri |
+| `port_cmsis.h` | CMSIS cihaz başlığı (yalnızca Cortex-M çekirdek register'ları için: hata işleyici) |
 
-| Metot | Yol | Yetki |
+Ayrıca port, Lua çevre birimi sürücüsünü (`script/periph.h`: ADC, DAC, PWM, I2C,
+SPI, UART) ve pin yöneticisini (`gpio/pin_manager.h`, STM32 HAL ailesi için
+`port/stm32/` ortak) sağlar.
+
+### Görevler
+
+| Görev | Öncelik | İş |
 |---|---|---|
-| POST | /api/login | – |
-| POST | /api/logout, /api/password | oturum |
-| GET | /api/health, /api/tasks | dash |
-| GET | /api/scripts, /api/scripts/{id}, /api/script/status | script_view |
-| POST/PUT/DELETE | /api/scripts, /api/scripts/{id}/bin, /api/scripts/{id} | script_edit |
-| POST | /api/script/run, /api/script/stop | script_run |
-| GET/POST/PUT/DELETE | /api/users, /api/users/{name}, /api/roles | users |
-| GET/PUT | /api/net | net |
+| Storage | 4 | Tüm flash yazmaları sıraya alınır (FlashDB) |
+| Console | 2 | Geri sayım, giriş, menü, CLI, YMODEM |
+| Monitor | 2 | 1 sn'de bir CPU% ve sensör örneği (menü bunu okur) |
+| ScriptTask | 1 | Lua script'i (20 KB stack, 96 KB bellek sınırı) |
+| Heartbeat | 1 | LD1 1 Hz |
 
-`GET /` gzip'li sayfayı `ETag` ile döner. `If-None-Match` eşleşirse 304 döner.
+### Bellek (H7)
 
----
-
-## 5. UART terminali
-
-Terminal giriş ister ve komutları kullanıcının rol yetkilerine göre filtreler.
-
-| Komut | Yetki |
-|---|---|
-| `help`, `whoami`, `logout`, `passwd` | oturum |
-| `sysinfo`, `tasks` | dash |
-| `heartbeat stop\|start` | script_run |
-| `script list\|run <id\|ad>\|stop\|status` | script_view (run/stop için motor ayrıca denetler) |
-| `net` | net |
-| `users`, `reboot` | users |
-| `update` (bootloader'a geç) | users |
-
----
-
-## 6. Ağ
-
-- **Modlar:** DHCP ya da statik. Hostname ayarlanabilir.
-- **DHCP yedeği:** 10 sn içinde kira alınamazsa kayıtlı statik adrese geçilir. DHCP, bir sonraki uygulamaya ya da yeniden başlatmaya kadar durur.
-- **Güvenli uygula:** Yanıt hemen gönderilir, ayar ~500 ms sonra uygulanır. 60 sn içinde yeni adrese başarılı bir `POST /api/login` gelirse ayar kalıcı olarak kaydedilir; gelmezse eski ayara dönülür.
-- **Fabrika ayarı:** B1 açılışta 5 sn basılı tutulursa (bu sırada LD2 yanıp söner) ağ ayarları, kullanıcılar ve roller varsayılana döner. Script'ler silinmez.
-
----
-
-## 7. Tasarım kararları
-
-### HTTP: netconn API
-
-Netconn sıralı (bloklayan) kod yazmaya izin verir. 32 KB'lık modül yüklemesi
-doğrudan okunur, raw API'deki callback durum makinesine gerek kalmaz.
-
-- Bir dinleyici task'ı ve 2 worker task'ı vardır. Arayüz `health` ve `tasks` uçlarını paralel çağırıyor.
-- Tüm yanıtlar `Connection: close` ile gönderilir.
-- JSON gövdeleri 1460 baytlık bir buffer üzerinden akış olarak yazılır. Bu yüzden büyük yanıtlar (ör. script kaynağı) için büyük buffer gerekmez.
-- Gövdeli istekler tek bir paylaşımlı 40 KB'lık buffer'ı mutex ile kullanır.
-
-### Depolama: LittleFS yerine FlashDB
-
-H723'te silme birimi 128 KB'lık sektördür. LittleFS'te her dizin en az 2 blok,
-1 KB'tan büyük her dosya en az 1 blok kaplar. 3 sektörde `/cfg` ve `/scripts`
-dizinleri bile sığmaz. Bu yüzden **FlashDB KVDB** kullanıldı:
-
-- Sektörler dönüşümlü kullanılır (wear-leveling) ve çöp toplama yapılır.
-- Yazma birimi 256 bit, yani H7'nin ECC flash kelimesi.
-- Anahtarlar dosya yolu gibi adlandırılır:
-
-| Anahtar | İçerik |
-|---|---|
-| `cfg/net.json` | Ağ ayarı |
-| `cfg/users.bin` | Hash + salt + rol + son giriş |
-| `cfg/roles.json` | Rol yetkileri |
-| `scripts/<id>.meta` | Script meta verisi |
-| `scripts/<id>.src` | Kaynak kod |
-| `scripts/<id>.bin` | Derlenmiş modül |
+| Bölge | Boyut | Kullanım |
+|---|---|---|
+| ITCM | 64 KB | Flash silme/yazma kodu (flash meşgulken çalışabilmesi için) |
+| DTCM | 128 KB | FreeRTOS heap (96 KB, task stack'leri), MSP, RAM vektör tablosu |
+| AXI SRAM | 320 KB | .data/.bss, newlib heap 128 KB (Lua) |
+| SRAM4 | 16 KB | Boot isteği + hata kaydı (reset'te korunur) |
 
 ### Tek bankalı flash
 
-H723 tek bankalıdır. Silme ve yazma sırasında flash'tan okuma (kod dahil) bekletilir.
-
-- Silme/yazma döngüsü **ITCM'den**, kesmeler kapalıyken çalışır (`flash_onchip.c`).
-- İşlem süresi DWT ile ölçülür ve `xTaskCatchUpTicks` ile RTOS tick'ine, `uwTick` ile HAL tick'ine geri eklenir.
-- ETH DMA bu sürede D2 SRAM'deki RX descriptor'larına yazmaya devam eder. Descriptor'lar dolarsa çerçeveler düşer; TCP bunları yeniden gönderir.
-- Sektör silme saniyeler sürebilir ama nadiren olur (FlashDB çöp toplaması).
-- Tüm yazmalar tek bir **Storage** task'ında sıraya alınır.
+H723 tek bankalıdır; silme/yazma sırasında flash'tan okuma bekletilir. Bu yüzden
+silme/yazma döngüsü ITCM'den, kesmeler kapalıyken çalışır. Geçen süre çevrim
+sayacıyla ölçülüp RTOS ve HAL tick'lerine eklenir. Bootloader kendi alanına
+(ilk 256 KB) asla yazmaz; flash sürücüsü bunu reddeder.
 
 ### Şifreler
 
-- PBKDF2-HMAC-SHA256 kullanılır: 30 000 iterasyon, kullanıcı başına 16 bayt RNG salt.
-- İterasyon sayısı kayıtla birlikte saklanır.
-- Açılışta gerçek süre ölçülüp loglanır (`userdb: PBKDF2 30000 iterasyon ~N ms`). Hedef 100–300 ms; gerekirse `PBKDF2_ITERATIONS` değeriyle ayarlayın.
-- Karşılaştırma sabit zamanlıdır. Kullanıcı yoksa da PBKDF2 çalışır, böylece kullanıcı adı yanıt süresinden tahmin edilemez.
+PBKDF2-HMAC-SHA256 kullanılır; kullanıcı başına 16 baytlık RNG salt vardır.
+Karşılaştırma sabit zamanlıdır. Hatalı girişlerde bekleme süresi artar.
 
-### Script motoru: Lua 5.4
+## 10. Yeni bir seriye port etme
 
-İlk tasarımda script'ler PC'de WebAssembly'ye derlenip WAMR ile çalışıyordu.
-Editöre yazılan kodun doğrudan çalışması istendiği için kartta yorumlayıcı
-gerekti ve Lua seçildi; WAMR ve `.wasm`/`.aot` yükleme kaldırıldı.
+`port/stm32h7/` dizinini örnek alarak `port/<seri>/` oluşturun:
 
-- Yalnızca Lua çekirdeği ve güvenli kütüphaneler derlenir (~100 KB flash).
-- Kaynak kod flash'tan 256 baytlık parçalarla okunup derlenir; ayrı bir kaynak buffer'ı yoktur.
-- Lua belleği newlib `malloc` üzerinden AXI SRAM'deki 128 KB'lık heap'ten gelir; script başına 96 KB sınır muhasebesi `lua_api.c`'dedir. `malloc` task'lar arası kilitlidir.
-- C özyineleme derinliği `LUAI_MAXCCALLS = 40` ile sınırlıdır (ScriptTask stack'i 20 KB).
-- Hash tohumu donanım RNG'sinden gelir.
+| Dosya | İçerik |
+|---|---|
+| `cpu.cmake` | `MCU_FLAGS` (ör. F4: `-mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard`) |
+| `port.cmake` | `mcu_common` (tanımlar + include), `stm32_hal` kütüphanesi, `PORT_SRCS`, `PORT_STARTUP`, `PORT_LINKER`, `PORT_FREERTOS_ARCH` (F4: `ARM_CM4F`, F7: `ARM_CM7/r0p1`) |
+| `port_config.h` | Flash yerleşimi (bootloader 256 KB'a sığmalı), `PORT_FLASH_WRITE_UNIT`, `PORT_BOOT_FLAG_ADDR` (reset'te korunan RAM; F4/F7'de linker'da `.noinit` ayrılır), `PORT_RTOS_HEAP_SIZE`, `PORT_FAST_BSS` (F4: CCM), kart pinleri |
+| `port_cmsis.h`, `port_hal.h` | `stm32f4xx.h`, `stm32f4xx_hal.h` |
+| `port_<seri>.c` | `port.h` fonksiyonları |
+| `periph.c`, `pinmap_*.h`, `script_pins.h` | Lua çevre birimleri, pin tablosu (`tools/gen_pinmap.py`), kilitli pinler |
+| `<mcu>.ld` | Linker script (bootloader alanı) |
 
----
+Sonra `cmake -DPORT=<seri> ...` ile derleyin. `core/` dosyalarında değişiklik gerekmez.
 
-## 8. Bellek yerleşimi
-
-| Bölge | Adres | Boyut | Kullanım |
-|---|---|---|---|
-| Flash sektör 0 | 0x08000000 | 128 KB | Bootloader (~15 KB kullanılıyor) |
-| Flash sektör 1–4 | 0x08020000 | 512 KB | Uygulama (~300 KB kullanılıyor) |
-| Flash sektör 5–7 | 0x080A0000 | 384 KB | FlashDB |
-| DTCM | 0x20000000 | 128 KB | FreeRTOS heap 96 KB (task stack'leri), script log halkası, MSP |
-| AXI SRAM | 0x24000000 | 320 KB | .data/.bss, lwIP heap, Lua heap'i 128 KB, HTTP buffer'ları |
-| D2 SRAM1/2 | 0x30000000 | 32 KB | ETH DMA descriptor + RX buffer (MPU ile cache'siz) |
-| ITCM | 0x00000000 | 64 KB | Flash sürücüsünün kritik döngüleri |
-| SRAM4 | 0x38000000 | 8 B | Bootloader güncelleme bayrağı (reset'te korunur) |
-
-> DTCM'e ETH DMA erişemez. Bu yüzden ağa giden veriler her zaman
-> `NETCONN_COPY` ile lwIP heap'ine (AXI) kopyalanır.
-
-## 9. Task'lar
-
-| Task | Öncelik | Stack |
+| Seri | Durum | Not |
 |---|---|---|
-| Tmr Svc, EthIf | 6 | 2 KB |
-| tcpip_thread | 5 | 4 KB |
-| Storage, AppInit (geçici) | 4 | 4 KB / 5 KB |
-| HttpServer, HttpWrk0/1, NetMgr | 3 | 2 KB / 8 KB / 2 KB |
-| Console, Monitor | 2 | 6 KB / 2 KB |
-| Heartbeat, ScriptTask | 1 | 0.5 KB / 20 KB |
+| STM32H7 | ✔ hazır (NUCLEO-H723ZG) | |
+| STM32F4 | sırada | 16/64/128 KB karışık sektörler; flash yazımı RAM'den, F4'te ITCM yok |
+| STM32F7 | sırada | Cortex-M7 r0p1, ITCM/DTCM var |
 
-## 10. Klasör yapısı
+## 11. Testler
 
-```
-firmware/
-  config/   HAL, FreeRTOS, lwIP, FlashDB/FAL ayar başlıkları
-  core/     saat, MPU/cache, HAL tick (TIM6), fault, FreeRTOS kancaları, syscalls
-  drivers/  ethernetif (LAN8742), flash (ITCM), RNG, ADC3 sensörleri, reset sebebi
-  net/      ağ yöneticisi, HTTP sunucusu ve router
-  api/      REST uçları
-  auth/     kullanıcı DB, oturumlar, yetkiler, brute-force koruması
-  gpio/     pin yöneticisi
-  script/   Lua motoru (ScriptTask), Lua API'si, çevre birimi sürücüleri (periph.c),
-            pin tablosu (pinmap_h723.h), script deposu, log halkası
-  sys/      log, terminal, storage, saat (RTC+SNTP), monitor, heartbeat, fabrika ayarı
-  util/     JSON yazıcı/okuyucu, SHA-256/PBKDF2, biçimlendirme, doğrulama
-bootloader/       bootloader (bl_main, bl_hw, ymodem) ve linker script'i
-common/           bootloader-uygulama sözleşmesi (app_header.h), CRC32/CRC16
-script/           örnek Lua script'leri
-tools/html2c.py   index.html -> web_index.h
-tools/app_image.py  imaj imzalama (boyut + CRC32), Intel HEX üretme/birleştirme
-tools/gen_pinmap.py pin -> çevre birimi tablosu (ST STM32_open_pin_data'dan)
-tests/host/       PC birim ve entegrasyon testleri
-third_party/      git submodule'leri (sabit sürüm)
+```bash
+cmake -S tests/host -B build/host -G Ninja
+cmake --build build/host && ctest --test-dir build/host --output-on-failure
 ```
 
-## 11. Test durumu ve bilinen eksikler
+| Test | Kapsam |
+|---|---|
+| `util` | JSON yazıcı/okuyucu, biçimlendirme, zaman dönüşümü |
+| `crypto` | SHA-256, HMAC, PBKDF2 test vektörleri |
+| `ymodem` | YMODEM alıcısı: bozuk blokta NAK, çift EOT, boyut reddi, zaman aşımı; CRC vektörleri |
+| `ymodem_send` | `tools/ymodem_send.py` göndericisi bootloader'ın C alıcısına karşı (1 B … 40 KB) |
+| `lua` | Gerçek Lua çekirdeği + API: örnek script'ler, durdurma, bellek sınırı, kilitli pinler, sahte I2C/SPI/UART |
 
-**Doğrulanan**
+## 12. Durum
 
-- `debug`, `release` ve `release-bl` preset'leri uyarısız derleniyor.
-- PC testleri geçiyor (bkz. 1. bölüm).
-- İmzalı imaj bağımsız olarak doğrulandı: başlık 0x400'de, CRC32 zlib ile eşleşiyor, SP/PC bootloader'ın kontrol aralıklarında. `h723_fw_app.hex` ve `h723_full.hex` objcopy ile geri okunup bin dosyalarıyla birebir karşılaştırıldı.
-- Örnek Lua script'leri ve web arayüzünün Scriptler sayfası (mock modunda, gerçek tarayıcıda) denendi.
-
-**Donanımda henüz test edilmeyen**
-
-Bu ortamda kart yoktu. Aşağıdakiler ilk donanım testinde doğrulanmalı:
-
-- Ethernet ve PHY link'i
-- Saat ayarları (520/550 MHz)
-- ADC kalibrasyonu
-- Flash silme/yazma ve FlashDB
-- RTC ve SNTP
-- Lua script'lerinin kartta çalışması ve 20 KB ScriptTask stack'inin yeterliliği
-- ADC/DAC/PWM/I2C/SPI/UART sürücüleri (gerçek cihazlarla)
-- PBKDF2 süresi
-
-**Bilinen eksikler**
-
-- Bootloader donanımda henüz test edilmedi: YMODEM gerçek terminal programlarıyla (Tera Term, lrzsz) denenmeli ve sektör silme süreleri ölçülmeli.
+- Bootloader H7 için derleniyor (244 KB / 256 KB). Host testleri geçiyor.
+- Menü sayfaları ve editör PC'de bir terminal emülatörüyle (pyte) denendi.
+- İmzalama aracının CRC'si ile bootloader'ın CRC denetimi aynı sonucu veriyor.
+- **Kartta henüz test edilmedi:** reset üzerinden uygulamaya geçiş, YMODEM ile flash'a yazma, örnek uygulama.
