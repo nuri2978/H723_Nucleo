@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>H723 Konsol</title>
+<style>
+:root{
+  --bg:#0f1216;--panel:#171b21;--panel2:#1d222a;--line:#2a313b;--text:#e3e7ec;--mut:#8b95a3;
+  --acc:#3fa7ff;--ok:#3ecf8e;--warn:#f5b941;--err:#ff5d5d;--r:10px;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel2);border-radius:8px;padding:7px 12px}
+button:hover{border-color:#3b4450}
+button.pri{background:var(--acc);border-color:var(--acc);color:#04121f;font-weight:600}
+button.ok{background:var(--ok);border-color:var(--ok);color:#03150d;font-weight:600}
+button.dan{border-color:#5a2a2a;color:#ff9a9a}
+button:disabled{opacity:.45;cursor:not-allowed}
+input,select,textarea{background:#0c0f13;border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--acc)}
+label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px}
+h2{font-size:16px;margin:0 0 12px}
+h3{font-size:13px;margin:0 0 10px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
+.hidden{display:none!important}
+.mut{color:var(--mut)}
+.mono{font-family:var(--mono)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sp{flex:1}
+
+/* Login */
+#login{min-height:100%;display:grid;place-items:center;padding:20px}
+.lbox{width:100%;max-width:340px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:26px}
+.logo{font-weight:700;font-size:18px;display:flex;gap:10px;align-items:center;margin-bottom:4px}
+.chip{width:26px;height:26px;border-radius:6px;background:linear-gradient(135deg,var(--acc),#1f5f99);display:grid;place-items:center;font-size:11px;color:#04121f;font-weight:800}
+.err{color:var(--err);font-size:13px;min-height:18px;margin-top:8px}
+
+/* App shell */
+#app{display:grid;grid-template-columns:200px 1fr;grid-template-rows:54px 1fr;min-height:100%}
+header{grid-column:1/3;display:flex;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.dot.off{background:var(--err);box-shadow:0 0 8px var(--err)}
+.who{font-size:13px;color:var(--mut)}
+.who b{color:var(--text)}
+nav{border-right:1px solid var(--line);padding:12px 8px;background:var(--panel)}
+nav a{display:flex;gap:10px;align-items:center;padding:9px 12px;border-radius:8px;color:var(--mut);text-decoration:none;margin-bottom:2px}
+nav a:hover{background:var(--panel2);color:var(--text)}
+nav a.on{background:#1b2a3a;color:var(--acc)}
+nav svg{width:18px;height:18px;flex:none}
+main{padding:18px;overflow:auto}
+
+/* Cards */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.k{font-size:12px;color:var(--mut)}
+.v{font-size:20px;font-weight:600;margin-top:4px;font-variant-numeric:tabular-nums}
+.v small{font-size:12px;color:var(--mut);font-weight:400}
+.bar{height:6px;background:#0c0f13;border-radius:4px;margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--acc);border-radius:4px;transition:width .4s}
+.bar i.w{background:var(--warn)}.bar i.e{background:var(--err)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:16px}
+.spark{width:100%;height:46px;margin-top:6px}
+
+/* Tables */
+.tw{overflow:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:12px;color:var(--mut);font-weight:500}
+tr:last-child td{border-bottom:none}
+.b{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:600}
+.b.run{background:#123524;color:var(--ok)}
+.b.rdy{background:#132739;color:var(--acc)}
+.b.blk{background:#2a2a2a;color:#b9c0c9}
+.b.sus{background:#3a2a10;color:var(--warn)}
+.b.del{background:#3a1616;color:var(--err)}
+.lowstk{color:var(--warn)}
+
+/* Scripts */
+.split{display:grid;grid-template-columns:260px 1fr;gap:16px}
+.slist{list-style:none;margin:0;padding:0}
+.slist li{padding:10px;border-radius:8px;border:1px solid transparent;cursor:pointer;margin-bottom:4px}
+.slist li:hover{background:var(--panel2)}
+.slist li.on{border-color:var(--acc);background:#14202d}
+.slist .n{font-weight:600;display:flex;gap:6px;align-items:center}
+.slist .m{font-size:12px;color:var(--mut)}
+.tag{font-size:10px;padding:1px 6px;border-radius:4px;background:var(--panel2);color:var(--mut);border:1px solid var(--line)}
+.tag.a{color:var(--warn);border-color:#5a4313}
+.tag.r{color:var(--ok);border-color:#1f5a3e}
+.ed{display:flex;border:1px solid var(--line);border-radius:8px;background:#0c0f13;overflow:hidden;height:340px}
+.gut{padding:10px 8px;text-align:right;color:#4b5563;font:12px/1.5 var(--mono);user-select:none;overflow:hidden;min-width:38px;background:#0a0d10}
+.ed textarea{border:none;border-radius:0;resize:none;font:12px/1.5 var(--mono);padding:10px;white-space:pre;overflow:auto;height:100%;tab-size:4}
+.con{background:#07090b;border:1px solid var(--line);border-radius:8px;height:150px;overflow:auto;padding:8px 10px;font:12px/1.5 var(--mono);white-space:pre-wrap}
+.con .e{color:var(--err)}.con .s{color:var(--mut)}
+.binbox{border:1px dashed var(--line);border-radius:8px;padding:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.cb{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--text);margin:10px 0 0}
+.cb input{width:auto}
+
+/* Network */
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:none;border-radius:0;background:transparent;padding:7px 18px;color:var(--mut)}
+.seg button.on{background:#1b2a3a;color:var(--acc);font-weight:600}
+.f2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+input.bad{border-color:var(--err)}
+.note{font-size:12px;color:var(--mut);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:12px}
+.note.w{border-color:#5a4313;color:#e8c77a}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px}
+.kv span:nth-child(odd){color:var(--mut)}
+
+/* Users */
+.matrix td:not(:first-child),.matrix th:not(:first-child){text-align:center}
+.matrix input{width:auto}
+
+/* Toast */
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:10px 16px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9;max-width:90vw}
+#toast.show{opacity:1}
+#toast.e{border-color:var(--err);color:#ffb4b4}
+
+/* Mobile */
+@media (max-width:760px){
+  .f2{grid-template-columns:1fr}
+  #app{grid-template-columns:1fr;grid-template-rows:54px 1fr 60px}
+  header{grid-column:1}
+  nav{grid-row:3;display:flex;justify-content:space-around;border-right:none;border-top:1px solid var(--line);padding:4px;position:sticky;bottom:0}
+  nav a{flex-direction:column;gap:2px;font-size:11px;padding:6px 8px;margin:0}
+  main{grid-row:2;padding:12px}
+  .split{grid-template-columns:1fr}
+  .ed{height:260px}
+  .who .lbl{display:none}
+  .grid{grid-template-columns:repeat(2,1fr)}
+}
+</style>
+</head>
+<body>
+
+<!-- ============ LOGIN ============ -->
+<section id="login">
+  <form class="lbox" id="loginForm" autocomplete="on">
+    <div class="logo"><div class="chip">H7</div>H723 Konsol</div>
+    <div class="mut" style="font-size:13px">NUCLEO-H723ZG yönetim arayüzü</div>
+    <label for="lu">Kullanıcı adı</label>
+    <input id="lu" autocomplete="username" required>
+    <label for="lp">Şifre</label>
+    <input id="lp" type="password" autocomplete="current-password" required>
+    <button class="pri" style="width:100%;margin-top:16px" type="submit">Giriş</button>
+    <div class="err" id="lerr"></div>
+    <div class="mut" style="font-size:11px;margin-top:6px" id="mockHint"></div>
+  </form>
+</section>
+
+<!-- ============ APP ============ -->
+<div id="app" class="hidden">
+  <header>
+    <div class="chip">H7</div><b>H723 Konsol</b>
+    <span class="dot" id="linkDot" title="Bağlantı"></span>
+    <div class="sp"></div>
+    <div class="who"><span class="lbl">Giriş: </span><b id="whoName"></b> · <span id="whoRole"></span></div>
+    <button id="logoutBtn">Çıkış</button>
+  </header>
+
+  <nav id="nav">
+    <a href="#dash" data-v="dash"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Anasayfa</a>
+    <a href="#scripts" data-v="scripts" data-p="script_view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6l-6 6 6 6M16 6l6 6-6 6"/></svg>Scriptler</a>
+    <a href="#users" data-v="users" data-p="users"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="4"/><path d="M1 21c0-4 4-6 8-6s8 2 8 6M17 4a4 4 0 010 8M23 21c0-3-2-5-5-5.6"/></svg>Kullanıcılar</a>
+    <a href="#net" data-v="net" data-p="net"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4M5 16v-4h14v4"/></svg>Ağ</a>
+    <a href="#account" data-v="account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg>Hesabım</a>
+  </nav>
+
+  <main>
+    <!-- ---------- DASHBOARD ---------- -->
+    <section id="v-dash" class="view">
+      <div class="grid">
+        <div class="card"><div class="k">Çalışma süresi</div><div class="v" id="hUp">–</div></div>
+        <div class="card"><div class="k">CPU yükü</div><div class="v" id="hCpu">–</div>
+          <svg class="spark" id="cpuSpark" viewBox="0 0 100 30" preserveAspectRatio="none"><polyline fill="none" stroke="#3fa7ff" stroke-width="1.5" points=""/></svg></div>
+        <div class="card"><div class="k">MCU sıcaklığı</div><div class="v" id="hTemp">–</div><div class="bar"><i id="hTempBar"></i></div></div>
+        <div class="card"><div class="k">VDDA</div><div class="v" id="hVdd">–</div></div>
+        <div class="card"><div class="k">RTOS heap boş</div><div class="v" id="hHeap">–</div><div class="bar"><i id="hHeapBar"></i></div><div class="k" style="margin-top:6px" id="hHeapMin"></div></div>
+        <div class="card"><div class="k">Ethernet</div><div class="v" id="hEth" style="font-size:15px">–</div><div class="k mono" id="hIp"></div></div>
+        <div class="card"><div class="k">Script motoru</div><div class="v" id="hScr" style="font-size:15px">–</div><div class="k" id="hScrT"></div></div>
+        <div class="card"><div class="k">Firmware</div><div class="v mono" id="hFw" style="font-size:14px">–</div><div class="k" id="hRst"></div></div>
+      </div>
+
+      <div class="panel">
+        <div class="row" style="margin-bottom:10px"><h3 style="margin:0">FreeRTOS task'ları</h3><div class="sp"></div><span class="mut" style="font-size:12px" id="taskSum"></span></div>
+        <div class="tw">
+          <table>
+            <thead><tr><th>Task</th><th>Durum</th><th>Öncelik</th><th>Stack boş (min)</th><th>CPU %</th></tr></thead>
+            <tbody id="taskBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ---------- SCRIPTS ---------- -->
+    <section id="v-scripts" class="view hidden">
+      <div class="split">
+        <div class="panel" style="margin:0">
+          <div class="row" style="margin-bottom:10px"><h3 style="margin:0">Kayıtlı scriptler</h3><div class="sp"></div><button id="newScr" data-p="script_edit">+ Yeni</button></div>
+          <ul class="slist" id="scrList"></ul>
+        </div>
+
+        <div class="panel" style="margin:0">
+          <div class="row">
+            <div style="flex:2;min-width:160px"><label style="margin-top:0">Ad</label><input id="sName" maxlength="24" placeholder="blink"></div>
+            <div style="flex:3;min-width:180px"><label style="margin-top:0">Açıklama</label><input id="sDesc" maxlength="80"></div>
+          </div>
+          <label>Kaynak kod (C / Rust / AssemblyScript — referans için saklanır)</label>
+          <div class="ed"><div class="gut" id="gut">1</div><textarea id="sSrc" spellcheck="false"></textarea></div>
+
+          <div class="binbox">
+            <div><b style="font-size:13px">Derlenmiş modül</b><div class="mut" style="font-size:12px" id="binInfo">Yok</div></div>
+            <div class="sp"></div>
+            <input type="file" id="binFile" accept=".wasm,.aot" class="hidden">
+            <button id="binPick" data-p="script_edit">.wasm / .aot yükle</button>
+          </div>
+          <label class="cb"><input type="checkbox" id="sAuto"> Açılışta otomatik çalıştır (autorun)</label>
+
+          <div class="row" style="margin-top:14px">
+            <button class="pri" id="saveScr" data-p="script_edit">Kaydet</button>
+            <button class="dan" id="delScr" data-p="script_edit">Sil</button>
+            <div class="sp"></div>
+            <span class="mut" style="font-size:12px" id="runState"></span>
+            <button class="ok" id="runScr" data-p="script_run">▶ Çalıştır</button>
+            <button id="stopScr" data-p="script_run">■ Durdur</button>
+          </div>
+
+          <div class="row" style="margin:14px 0 6px"><h3 style="margin:0">Konsol</h3><div class="sp"></div><button id="clrCon" style="padding:3px 10px;font-size:12px">Temizle</button></div>
+          <div class="con" id="con"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ---------- USERS ---------- -->
+    <section id="v-users" class="view hidden">
+      <div class="panel">
+        <h3>Kullanıcılar</h3>
+        <div class="tw"><table>
+          <thead><tr><th>Kullanıcı</th><th>Rol</th><th>Son giriş</th><th></th></tr></thead>
+          <tbody id="userBody"></tbody>
+        </table></div>
+      </div>
+
+      <div class="panel">
+        <h3>Yeni kullanıcı</h3>
+        <form id="addUser" class="row" style="align-items:flex-end">
+          <div style="flex:1;min-width:140px"><label>Kullanıcı adı</label><input id="nuName" pattern="[a-zA-Z0-9_.\-]{3,16}" required></div>
+          <div style="flex:1;min-width:140px"><label>Şifre (min 8)</label><input id="nuPass" type="password" minlength="8" required autocomplete="new-password"></div>
+          <div style="flex:1;min-width:120px"><label>Rol</label><select id="nuRole"></select></div>
+          <button class="pri" type="submit">Ekle</button>
+        </form>
+      </div>
+
+      <div class="panel">
+        <div class="row" style="margin-bottom:10px"><h3 style="margin:0">Rol yetkileri</h3><div class="sp"></div><button id="saveRoles" class="pri">Yetkileri kaydet</button></div>
+        <div class="tw"><table class="matrix" id="roleMatrix"></table></div>
+        <div class="mut" style="font-size:12px;margin-top:8px">admin rolü her zaman tüm yetkilere sahiptir.</div>
+      </div>
+    </section>
+
+    <!-- ---------- NETWORK ---------- -->
+    <section id="v-net" class="view hidden">
+      <div class="panel" style="max-width:640px">
+        <h3>Mevcut durum</h3>
+        <div class="kv mono" id="netCur"></div>
+      </div>
+
+      <div class="panel" style="max-width:640px">
+        <div class="row" style="margin-bottom:6px"><h3 style="margin:0">IP ayarları</h3><div class="sp"></div>
+          <div class="seg" id="netMode"><button type="button" data-m="dhcp">DHCP</button><button type="button" data-m="static">Statik</button></div>
+        </div>
+        <form id="netForm" autocomplete="off">
+          <div id="netStatic">
+            <div class="f2">
+              <div><label>IP adresi</label><input id="nIp" class="mono ip" placeholder="192.168.1.50" required></div>
+              <div><label>Alt ağ maskesi</label><input id="nMask" class="mono ip" placeholder="255.255.255.0" required></div>
+              <div><label>Ağ geçidi</label><input id="nGw" class="mono ip" placeholder="192.168.1.1"></div>
+              <div><label>DNS</label><input id="nDns" class="mono ip" placeholder="192.168.1.1"></div>
+            </div>
+          </div>
+          <div id="netDhcpNote" class="note">DHCP modunda adres ağdaki DHCP sunucusundan alınır. 10 sn içinde adres alınamazsa kart yedek adrese (<span class="mono" id="nFallback">192.168.1.50</span>) geçer.</div>
+          <label>Hostname</label><input id="nHost" class="mono" maxlength="31" pattern="[a-zA-Z0-9\-]{1,31}" placeholder="h723">
+          <label class="cb"><input type="checkbox" id="nRollback" checked> Güvenli uygula: yeni adresten 60 sn içinde giriş yapılmazsa eski ayarlara dön</label>
+          <div class="note w" id="netWarn">Uygulandığında bağlantı kopar. Statik modda tarayıcı yeni adrese yönlendirilir.</div>
+          <div class="row" style="margin-top:14px"><div class="sp"></div>
+            <button type="button" id="netReset">Geri al</button>
+            <button class="pri" type="submit" id="netApply">Uygula</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- ---------- ACCOUNT ---------- -->
+    <section id="v-account" class="view hidden">
+      <div class="panel" style="max-width:420px">
+        <h3>Şifre değiştir</h3>
+        <form id="pwForm">
+          <label>Mevcut şifre</label><input id="pwOld" type="password" required autocomplete="current-password">
+          <label>Yeni şifre (min 8)</label><input id="pwNew" type="password" minlength="8" required autocomplete="new-password">
+          <label>Yeni şifre (tekrar)</label><input id="pwNew2" type="password" minlength="8" required autocomplete="new-password">
+          <button class="pri" style="margin-top:14px" type="submit">Değiştir</button>
+        </form>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+/* =====================================================================
+   MOCK = true  → tarayıcıda sahte verilerle çalışır (arayüz testi)
+   MOCK = false → STM32 üzerindeki /api/... uçlarına bağlanır
+   ===================================================================== */
+const MOCK = true;
+
+const PERMS = {
+  dash:        "Anasayfa",
+  script_view: "Script görüntüle",
+  script_edit: "Script düzenle/kaydet",
+  script_run:  "Script çalıştır/durdur",
+  users:       "Kullanıcı/yetki yönetimi",
+  net:         "Ağ ayarları"
+};
+
+const $  = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fmtB = b => b >= 1024 ? (b / 1024).toFixed(1) + " KB" : b + " B";
+function fmtUp(s){ const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60),x=s%60;
+  return (d?d+"g ":"")+String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+":"+String(x).padStart(2,"0"); }
+
+function toast(msg, err){ const t=$("#toast"); t.textContent=msg; t.className="show"+(err?" e":"");
+  clearTimeout(toast._t); toast._t=setTimeout(()=>t.className="",2500); }
+
+/* ===================== REAL API (STM32) ===================== */
+const real = (() => {
+  let token = null;
+  async function req(method, path, body, raw){
+    const h = {};
+    if (token) h["Authorization"] = "Bearer " + token;
+    if (body !== undefined && !raw) h["Content-Type"] = "application/json";
+    if (raw) h["Content-Type"] = "application/octet-stream";
+    const r = await fetch("/api" + path, { method, headers: h, body: raw ? body : body !== undefined ? JSON.stringify(body) : undefined });
+    if (r.status === 401) { onSessionLost(); throw new Error("Oturum sona erdi"); }
+    const j = r.headers.get("content-type")?.includes("json") ? await r.json() : {};
+    if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+    return j;
+  }
+  return {
+    async login(u,p){ const j=await req("POST","/login",{user:u,pass:p}); token=j.token; return j; },
+    logout:()=>req("POST","/logout").finally(()=>token=null),
+    health:()=>req("GET","/health"),
+    tasks:()=>req("GET","/tasks"),
+    scripts:()=>req("GET","/scripts"),
+    script:id=>req("GET","/scripts/"+id),
+    saveScript:s=>req("POST","/scripts",s),
+    uploadBin:(id,buf)=>req("PUT","/scripts/"+id+"/bin",buf,true),
+    deleteScript:id=>req("DELETE","/scripts/"+id),
+    run:id=>req("POST","/script/run",{id}),
+    stop:()=>req("POST","/script/stop"),
+    status:since=>req("GET","/script/status?since="+since),
+    users:()=>req("GET","/users"),
+    addUser:u=>req("POST","/users",u),
+    setRole:(name,role)=>req("PUT","/users/"+name,{role}),
+    resetPass:(name,pass)=>req("PUT","/users/"+name,{pass}),
+    deleteUser:name=>req("DELETE","/users/"+name),
+    roles:()=>req("GET","/roles"),
+    saveRoles:r=>req("PUT","/roles",r),
+    changePass:(o,n)=>req("POST","/password",{old:o,new:n}),
+    net:()=>req("GET","/net"),
+    setNet:c=>req("PUT","/net",c)
+  };
+})();
+
+/* ===================== MOCK API ===================== */
+const mock = (() => {
+  const BLINK = `#include <stdint.h>
+#define HOST(n) __attribute__((import_module("env"), import_name(n)))
+HOST("pin_claim") int32_t pin_claim(int32_t port, int32_t pin);
+HOST("pin_mode")  int32_t pin_mode(int32_t port, int32_t pin, int32_t mode);
+HOST("pin_write") void    pin_write(int32_t port, int32_t pin, int32_t v);
+HOST("pin_read")  int32_t pin_read(int32_t port, int32_t pin);
+HOST("delay_ms")  void    delay_ms(int32_t ms);
+HOST("log_str")   void    log_str(const char *s);
+
+enum { PORT_A, PORT_B, PORT_C };
+
+__attribute__((export_name("run")))
+int32_t run(void)
+{
+    pin_claim(PORT_B, 14); pin_mode(PORT_B, 14, 1);   /* LD3 */
+    pin_claim(PORT_C, 13); pin_mode(PORT_C, 13, 0);   /* B1  */
+    log_str("blink basladi");
+    for (int s = 0;; s ^= 1) {
+        pin_write(PORT_B, 14, s);
+        delay_ms(pin_read(PORT_C, 13) ? 100 : 500);
+    }
+}`;
+  const db = {
+    users: [
+      { name:"admin",    pass:"admin123", role:"admin",    last:"2026-12-02 07:58" },
+      { name:"operator", pass:"oper1234", role:"operator", last:"2026-12-01 16:20" },
+      { name:"izleyici", pass:"izle1234", role:"viewer",   last:"–" }
+    ],
+    roles: {
+      admin:    Object.keys(PERMS),
+      operator: ["dash","script_view","script_edit","script_run"],
+      viewer:   ["dash","script_view"]
+    },
+    scripts: [
+      { id:1, name:"blink",     desc:"LD3 yanıp söner, B1 ile hızlanır", autorun:false, src:BLINK, bin:{type:"wasm",size:412},  updated:"2026-12-02 08:01" },
+      { id:2, name:"relay_seq", desc:"PD0–PD3 röle sırası",              autorun:true,  src:"// röle sıralama\n", bin:{type:"aot",size:1880}, updated:"2026-11-28 14:12" },
+      { id:3, name:"adc_log",   desc:"PA3 ADC değerini 1 sn'de bir yaz", autorun:false, src:"// adc log\n",        bin:null, updated:"2026-11-27 10:40" }
+    ],
+    nextId: 4,
+    run: { id:null, start:0 },
+    log: [], logSeq: 0,
+    me: null,
+    cpuHist: [],
+    net: { mode:"static", ip:"192.168.1.50", mask:"255.255.255.0", gw:"192.168.1.1", dns:"192.168.1.1", host:"h723" },
+    lease: { ip:"192.168.1.112", mask:"255.255.255.0", gw:"192.168.1.1", dns:"192.168.1.1", server:"192.168.1.1", left:85400 }
+  };
+  const boot = Date.now() - (3*86400 + 4*3600 + 17*60) * 1000;
+  let cpu = 18, temp = 43.2, heapFree = 61200, heapMin = 48960;
+  const tasks = [
+    { n:"IDLE",         p:0,  st:"rdy", stk:412  },
+    { n:"Tmr Svc",      p:6,  st:"blk", stk:820  },
+    { n:"tcpip_thread", p:5,  st:"blk", stk:1240 },
+    { n:"EthIf",        p:6,  st:"blk", stk:304  },
+    { n:"HttpServer",   p:3,  st:"blk", stk:2100 },
+    { n:"Console",      p:2,  st:"blk", stk:640  },
+    { n:"Monitor",      p:2,  st:"run", stk:880  },
+    { n:"Heartbeat",    p:1,  st:"blk", stk:96   },
+    { n:"ScriptTask",   p:1,  st:"blk", stk:9800 }
+  ];
+  const lat = () => sleep(80 + Math.random() * 120);
+  const need = p => { if (!db.me) throw new Error("Oturum yok"); if (!db.roles[db.me.role].includes(p)) throw new Error("Yetki yok"); };
+  const pushLog = (t, c="") => db.log.push({ seq: ++db.logSeq, t, c });
+  const now = () => { const d = new Date(), p = n => String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  let blinkTimer = null;
+
+  return {
+    async login(u, p){ await lat(); const x = db.users.find(z => z.name === u && z.pass === p);
+      if (!x) throw new Error("Kullanıcı adı veya şifre hatalı"); x.last = now(); db.me = x;
+      return { token:"mock", user:x.name, role:x.role, perms:db.roles[x.role] }; },
+    async logout(){ db.me = null; },
+    async health(){ await lat(); need("dash");
+      cpu = Math.max(4, Math.min(92, cpu + (Math.random() - .5) * 8 + (db.run.id ? 3 : -1)));
+      temp = Math.max(38, Math.min(62, temp + (Math.random() - .5) * .4));
+      heapFree = Math.max(42000, Math.min(64000, heapFree + Math.round((Math.random() - .5) * 600)));
+      heapMin = Math.min(heapMin, heapFree);
+      const r = db.run.id ? db.scripts.find(s => s.id === db.run.id) : null;
+      return { uptime: Math.floor((Date.now() - boot) / 1000), cpu: +cpu.toFixed(1), temp: +temp.toFixed(1), vdda: 3.298,
+        heap: { free: heapFree, min: heapMin, total: 65536 },
+        eth: { link: true, speed: "100M Full", ip: db.net.mode === "dhcp" ? db.lease.ip : db.net.ip, mac: "00:80:E1:2A:4F:10" },
+        fw: { ver: "v0.3.1", build: "2026-12-02" }, reset: "Power-on",
+        script: r ? { state: "running", name: r.name, t: Math.floor((Date.now() - db.run.start) / 1000) } : { state: "idle" } };
+    },
+    async tasks(){ await lat(); need("dash");
+      let used = 0;
+      const out = tasks.map(t => {
+        let c = 0, st = t.st;
+        if (t.n === "ScriptTask") { st = db.run.id ? (Math.random() < .3 ? "run" : "blk") : "blk"; c = db.run.id ? 2 + Math.random() * 6 : 0; }
+        else if (t.n !== "IDLE") c = Math.random() * (t.n === "tcpip_thread" ? 6 : t.n === "Monitor" ? 3 : 1.5);
+        used += c; return { name: t.n, state: st, prio: t.p, stack: t.stk, cpu: c };
+      });
+      out[0].cpu = Math.max(0, 100 - used);
+      return { tasks: out };
+    },
+    async scripts(){ await lat(); need("script_view");
+      return { scripts: db.scripts.map(({src, ...s}) => s), running: db.run.id }; },
+    async script(id){ await lat(); need("script_view"); const s = db.scripts.find(x => x.id === id); if (!s) throw new Error("Bulunamadı"); return { ...s }; },
+    async saveScript(s){ await lat(); need("script_edit");
+      if (!/^[a-zA-Z0-9_\-]{1,24}$/.test(s.name)) throw new Error("Geçersiz ad (harf, rakam, _ -; en fazla 24)");
+      if (db.scripts.some(x => x.name === s.name && x.id !== s.id)) throw new Error("Bu ad zaten var");
+      if (s.autorun) db.scripts.forEach(x => x.autorun = false);
+      let x = db.scripts.find(z => z.id === s.id);
+      if (!x) { x = { id: db.nextId++, bin: null }; db.scripts.push(x); }
+      Object.assign(x, { name: s.name, desc: s.desc, src: s.src, autorun: s.autorun, updated: now() });
+      return { id: x.id }; },
+    async uploadBin(id, buf){ await lat(); need("script_edit"); const x = db.scripts.find(z => z.id === id);
+      const m = new Uint8Array(buf.slice(0, 4)); const type = m[1] === 0x61 && m[2] === 0x73 ? "wasm" : "aot";
+      x.bin = { type, size: buf.byteLength }; x.updated = now(); return {}; },
+    async deleteScript(id){ await lat(); need("script_edit"); if (db.run.id === id) throw new Error("Çalışan script silinemez");
+      db.scripts = db.scripts.filter(x => x.id !== id); return {}; },
+    async run(id){ await lat(); need("script_run"); const s = db.scripts.find(x => x.id === id);
+      if (!s.bin) throw new Error("Derlenmiş modül yok"); if (db.run.id) await this.stop();
+      db.run = { id, start: Date.now() };
+      pushLog(`[script] '${s.name}' yüklendi (${s.bin.type}, ${s.bin.size} B)`, "s");
+      pushLog("blink basladi");
+      let n = 0; blinkTimer = setInterval(() => pushLog(`LD3 ${++n % 2 ? "ON" : "OFF"}`), 1000);
+      return {}; },
+    async stop(){ await lat(); need("script_run"); if (!db.run.id) return {};
+      clearInterval(blinkTimer); pushLog("[script] exception: stopped", "e"); pushLog("[script] pinler serbest bırakıldı (PB14, PC13)", "s");
+      db.run = { id: null, start: 0 }; return {}; },
+    async status(since){ await sleep(40); need("script_view");
+      return { running: db.run.id, t: db.run.id ? Math.floor((Date.now() - db.run.start) / 1000) : 0, log: db.log.filter(l => l.seq > since) }; },
+    async users(){ await lat(); need("users"); return { users: db.users.map(({pass, ...u}) => u) }; },
+    async addUser(u){ await lat(); need("users");
+      if (!/^[a-zA-Z0-9_.\-]{3,16}$/.test(u.name)) throw new Error("Geçersiz kullanıcı adı");
+      if (db.users.some(x => x.name === u.name)) throw new Error("Kullanıcı zaten var");
+      if (u.pass.length < 8) throw new Error("Şifre en az 8 karakter");
+      if (db.users.length >= 8) throw new Error("En fazla 8 kullanıcı");
+      db.users.push({ name: u.name, pass: u.pass, role: u.role, last: "–" }); return {}; },
+    async setRole(name, role){ await lat(); need("users");
+      const u = db.users.find(x => x.name === name);
+      if (u.role === "admin" && role !== "admin" && db.users.filter(x => x.role === "admin").length === 1) throw new Error("Son admin'in rolü değiştirilemez");
+      u.role = role; return {}; },
+    async resetPass(name, pass){ await lat(); need("users"); if (pass.length < 8) throw new Error("Şifre en az 8 karakter");
+      db.users.find(x => x.name === name).pass = pass; return {}; },
+    async deleteUser(name){ await lat(); need("users");
+      if (name === db.me.name) throw new Error("Kendini silemezsin");
+      const u = db.users.find(x => x.name === name);
+      if (u.role === "admin" && db.users.filter(x => x.role === "admin").length === 1) throw new Error("Son admin silinemez");
+      db.users = db.users.filter(x => x.name !== name); return {}; },
+    async roles(){ await lat(); need("users"); return { roles: JSON.parse(JSON.stringify(db.roles)) }; },
+    async saveRoles(r){ await lat(); need("users"); r.admin = Object.keys(PERMS); db.roles = r; return {}; },
+    async net(){ await lat(); need("net"); const d = db.net.mode === "dhcp";
+      return { config: { ...db.net }, active: { mode: db.net.mode, link: true, speed: "100M Full", mac: "00:80:E1:2A:4F:10",
+        ip: d ? db.lease.ip : db.net.ip, mask: d ? db.lease.mask : db.net.mask, gw: d ? db.lease.gw : db.net.gw, dns: d ? db.lease.dns : db.net.dns,
+        lease: d ? { server: db.lease.server, left: db.lease.left } : null } }; },
+    async setNet(c){ await lat(); need("net"); db.net = { ...db.net, ...c }; return { ok: true }; },
+    async changePass(o, n){ await lat(); if (db.me.pass !== o) throw new Error("Mevcut şifre hatalı");
+      if (n.length < 8) throw new Error("Şifre en az 8 karakter"); db.me.pass = n; return {}; }
+  };
+})();
+
+const API = MOCK ? mock : real;
+
+/* ===================== STATE / ROUTER ===================== */
+const S = { user:null, role:null, perms:[], view:null, timer:null, sel:null, logSeq:0, cpuHist:[] };
+const can = p => S.perms.includes(p);
+
+function onSessionLost(){ stopPoll(); S.user = null; $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); }
+
+function applyPerms(){
+  $$("#nav a").forEach(a => a.classList.toggle("hidden", !!a.dataset.p && !can(a.dataset.p)));
+  $$("main [data-p]").forEach(b => b.disabled = !can(b.dataset.p));
+  $("#sSrc").readOnly = $("#sName").readOnly = $("#sDesc").readOnly = !can("script_edit");
+  $("#sAuto").disabled = !can("script_edit");
+}
+
+function stopPoll(){ clearInterval(S.timer); S.timer = null; }
+
+function go(v){
+  const a = $(`#nav a[data-v="${v}"]`);
+  if (!a || a.classList.contains("hidden")) v = "dash";
+  S.view = v; stopPoll();
+  $$(".view").forEach(x => x.classList.toggle("hidden", x.id !== "v-" + v));
+  $$("#nav a").forEach(x => x.classList.toggle("on", x.dataset.v === v));
+  if (v === "dash")    { loadDash(); S.timer = setInterval(loadDash, 1000); }
+  if (v === "scripts") { loadScripts(); S.timer = setInterval(pollScript, 500); }
+  if (v === "users")   loadUsers();
+  if (v === "net")     loadNet();
+}
+window.addEventListener("hashchange", () => S.user && go(location.hash.slice(1)));
+
+/* ===================== LOGIN ===================== */
+if (MOCK) $("#mockHint").textContent = "Test modu: admin / admin123 · operator / oper1234 · izleyici / izle1234";
+$("#loginForm").addEventListener("submit", async e => {
+  e.preventDefault(); $("#lerr").textContent = "";
+  try {
+    const j = await API.login($("#lu").value.trim(), $("#lp").value);
+    Object.assign(S, { user: j.user, role: j.role, perms: j.perms, logSeq: 0, sel: null, cpuHist: [] });
+    $("#lp").value = ""; $("#whoName").textContent = j.user; $("#whoRole").textContent = j.role;
+    $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
+    $("#con").innerHTML = "";
+    applyPerms(); go(location.hash.slice(1) || "dash");
+  } catch (err) { $("#lerr").textContent = err.message; }
+});
+$("#logoutBtn").onclick = async () => { try { await API.logout(); } catch {} onSessionLost(); };
+
+/* ===================== DASHBOARD ===================== */
+const ST = { run:["run","Running"], rdy:["rdy","Ready"], blk:["blk","Blocked"], sus:["sus","Suspended"], del:["del","Deleted"] };
+async function loadDash(){
+  try {
+    const [h, t] = await Promise.all([API.health(), API.tasks()]);
+    if (S.view !== "dash") return;
+    $("#linkDot").classList.toggle("off", !h.eth.link);
+    $("#hUp").textContent = fmtUp(h.uptime);
+    $("#hCpu").innerHTML = h.cpu.toFixed(1) + "<small> %</small>";
+    S.cpuHist.push(h.cpu); if (S.cpuHist.length > 60) S.cpuHist.shift();
+    $("#cpuSpark polyline").setAttribute("points", S.cpuHist.map((v, i) => `${i * 100 / 59},${30 - v * .3}`).join(" "));
+    $("#hTemp").innerHTML = h.temp.toFixed(1) + "<small> °C</small>";
+    const tb = $("#hTempBar"); tb.style.width = Math.min(100, h.temp / 105 * 100) + "%"; tb.className = h.temp > 85 ? "e" : h.temp > 70 ? "w" : "";
+    $("#hVdd").innerHTML = h.vdda.toFixed(3) + "<small> V</small>";
+    const hp = h.heap.free / h.heap.total * 100;
+    $("#hHeap").innerHTML = fmtB(h.heap.free) + `<small> / ${fmtB(h.heap.total)}</small>`;
+    const hb = $("#hHeapBar"); hb.style.width = hp + "%"; hb.className = hp < 10 ? "e" : hp < 25 ? "w" : "";
+    $("#hHeapMin").textContent = "En düşük: " + fmtB(h.heap.min);
+    $("#hEth").textContent = h.eth.link ? "Bağlı · " + h.eth.speed : "Bağlantı yok";
+    $("#hIp").textContent = h.eth.ip + " · " + h.eth.mac;
+    $("#hScr").innerHTML = h.script.state === "running" ? `<span style="color:var(--ok)">● ${esc(h.script.name)}</span>` : "Boşta";
+    $("#hScrT").textContent = h.script.state === "running" ? "Süre: " + fmtUp(h.script.t) : "";
+    $("#hFw").textContent = h.fw.ver; $("#hRst").textContent = "Derleme " + h.fw.build + " · Reset: " + h.reset;
+
+    const rows = t.tasks.slice().sort((a, b) => b.cpu - a.cpu);
+    $("#taskBody").innerHTML = rows.map(x => {
+      const [c, l] = ST[x.state] || ["blk", x.state];
+      const low = x.stack < 256;
+      return `<tr><td class="mono">${esc(x.name)}</td><td><span class="b ${c}">${l}</span></td><td>${x.prio}</td>
+        <td class="${low ? "lowstk" : ""}">${fmtB(x.stack)}${low ? " ⚠" : ""}</td><td>${x.cpu.toFixed(1)}</td></tr>`;
+    }).join("");
+    $("#taskSum").textContent = t.tasks.length + " task";
+  } catch (e) { $("#linkDot").classList.add("off"); }
+}
+
+/* ===================== SCRIPTS ===================== */
+let scripts = [], running = null, pendingBin = null;
+
+async function loadScripts(){
+  try {
+    const j = await API.scripts(); scripts = j.scripts; running = j.running;
+    renderList();
+    if (S.sel == null && scripts.length) selectScript(scripts[0].id);
+    else if (S.sel == null) newScript();
+  } catch (e) { toast(e.message, 1); }
+}
+
+function renderList(){
+  $("#scrList").innerHTML = scripts.map(s => `
+    <li data-id="${s.id}" class="${s.id === S.sel ? "on" : ""}">
+      <div class="n">${esc(s.name)}
+        ${s.autorun ? '<span class="tag a">autorun</span>' : ""}
+        ${s.id === running ? '<span class="tag r">çalışıyor</span>' : ""}</div>
+      <div class="m">${s.bin ? s.bin.type + " · " + fmtB(s.bin.size) : "modül yok"} · ${esc(s.updated)}</div>
+    </li>`).join("") || '<li class="mut">Kayıtlı script yok</li>';
+}
+$("#scrList").addEventListener("click", e => { const li = e.target.closest("li[data-id]"); if (li) selectScript(+li.dataset.id); });
+
+async function selectScript(id){
+  try {
+    const s = await API.script(id); S.sel = id; pendingBin = null;
+    $("#sName").value = s.name; $("#sDesc").value = s.desc || ""; $("#sSrc").value = s.src || ""; $("#sAuto").checked = !!s.autorun;
+    $("#binInfo").textContent = s.bin ? `${s.bin.type.toUpperCase()} · ${fmtB(s.bin.size)}` : "Yok — PC'de derleyip yükleyin";
+    gutter(); renderList(); updRunBtns();
+  } catch (e) { toast(e.message, 1); }
+}
+
+function newScript(){
+  S.sel = null; pendingBin = null;
+  $("#sName").value = ""; $("#sDesc").value = ""; $("#sAuto").checked = false;
+  $("#sSrc").value = '#include <stdint.h>\n\n__attribute__((export_name("run")))\nint32_t run(void)\n{\n    return 0;\n}\n';
+  $("#binInfo").textContent = "Yok"; gutter(); renderList(); updRunBtns(); $("#sName").focus();
+}
+$("#newScr").onclick = newScript;
+
+$("#binPick").onclick = () => $("#binFile").click();
+$("#binFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const buf = await f.arrayBuffer(); const m = new Uint8Array(buf.slice(0, 4));
+  const isWasm = m[0] === 0 && m[1] === 0x61 && m[2] === 0x73 && m[3] === 0x6d;  // \0asm
+  const isAot  = m[0] === 0 && m[1] === 0x61 && m[2] === 0x6f && m[3] === 0x74;  // \0aot
+  if (!isWasm && !isAot) return toast("Geçersiz dosya: WASM/AOT başlığı yok", 1);
+  if (buf.byteLength > 32 * 1024) return toast("Modül 32 KB sınırını aşıyor", 1);
+  pendingBin = buf;
+  $("#binInfo").textContent = `${isWasm ? "WASM" : "AOT"} · ${fmtB(buf.byteLength)} · kaydedilmedi`;
+};
+
+$("#saveScr").onclick = async () => {
+  try {
+    const j = await API.saveScript({ id: S.sel, name: $("#sName").value.trim(), desc: $("#sDesc").value.trim(), src: $("#sSrc").value, autorun: $("#sAuto").checked });
+    if (pendingBin) await API.uploadBin(j.id, pendingBin);
+    toast("Kaydedildi"); S.sel = j.id; await loadScripts(); selectScript(j.id);
+  } catch (e) { toast(e.message, 1); }
+};
+
+/* İki tıklamalı onay: ilk tık "Emin misin?", 3 sn içinde ikinci tık uygular */
+function confirm2(btn, fn){
+  if (btn.dataset.arm) { delete btn.dataset.arm; btn.textContent = btn.dataset.txt; return fn(); }
+  btn.dataset.txt = btn.textContent; btn.dataset.arm = 1; btn.textContent = "Emin misin?";
+  setTimeout(() => { if (btn.dataset.arm) { delete btn.dataset.arm; btn.textContent = btn.dataset.txt; } }, 3000);
+}
+$("#delScr").onclick = e => { if (S.sel == null) return; confirm2(e.currentTarget, async () => {
+  try { await API.deleteScript(S.sel); toast("Silindi"); S.sel = null; loadScripts(); } catch (er) { toast(er.message, 1); } }); };
+
+$("#runScr").onclick = async () => {
+  if (S.sel == null) return toast("Önce kaydedin", 1);
+  try { await API.run(S.sel); running = S.sel; renderList(); updRunBtns(); } catch (e) { toast(e.message, 1); }
+};
+$("#stopScr").onclick = async () => { try { await API.stop(); } catch (e) { toast(e.message, 1); } };
+$("#clrCon").onclick = () => $("#con").innerHTML = "";
+
+function updRunBtns(t){
+  const sel = scripts.find(s => s.id === S.sel);
+  $("#runScr").disabled = !can("script_run") || !sel || !sel.bin;
+  $("#stopScr").disabled = !can("script_run") || !running;
+  const r = scripts.find(s => s.id === running);
+  $("#runState").textContent = r ? `● ${r.name} çalışıyor${t != null ? " · " + fmtUp(t) : ""}` : "Boşta";
+  $("#runState").style.color = r ? "var(--ok)" : "";
+}
+
+async function pollScript(){
+  try {
+    const j = await API.status(S.logSeq);
+    if (j.running !== running) { running = j.running; renderList(); }
+    updRunBtns(j.running ? j.t : null);
+    if (j.log.length) {
+      const c = $("#con"), atEnd = c.scrollTop + c.clientHeight >= c.scrollHeight - 4;
+      c.insertAdjacentHTML("beforeend", j.log.map(l => `<div class="${l.c}">${esc(l.t)}</div>`).join(""));
+      while (c.childElementCount > 300) c.firstElementChild.remove();
+      S.logSeq = j.log[j.log.length - 1].seq;
+      if (atEnd) c.scrollTop = c.scrollHeight;
+    }
+  } catch {}
+}
+
+/* Editor: satır numarası + Tab */
+const src = $("#sSrc");
+function gutter(){ const n = src.value.split("\n").length; $("#gut").innerHTML = Array.from({length:n}, (_, i) => i + 1).join("<br>"); }
+src.addEventListener("input", gutter);
+src.addEventListener("scroll", () => $("#gut").scrollTop = src.scrollTop);
+src.addEventListener("keydown", e => {
+  if (e.key !== "Tab" || src.readOnly) return; e.preventDefault();
+  const s = src.selectionStart; src.setRangeText("    ", s, src.selectionEnd, "end"); gutter();
+});
+
+/* ===================== USERS ===================== */
+let roles = {};
+async function loadUsers(){
+  try {
+    const [u, r] = await Promise.all([API.users(), API.roles()]); roles = r.roles;
+    const ro = Object.keys(roles);
+    $("#nuRole").innerHTML = ro.map(x => `<option ${x === "viewer" ? "selected" : ""}>${x}</option>`).join("");
+    $("#userBody").innerHTML = u.users.map(x => `<tr data-u="${esc(x.name)}">
+      <td><b>${esc(x.name)}</b>${x.name === S.user ? ' <span class="tag">sen</span>' : ""}</td>
+      <td><select class="uRole" style="width:auto;padding:4px 8px">${ro.map(o => `<option ${o === x.role ? "selected" : ""}>${o}</option>`).join("")}</select></td>
+      <td class="mut">${esc(x.last)}</td>
+      <td><div class="row" style="justify-content:flex-end">
+        <button class="uPw" style="padding:4px 10px;font-size:12px">Şifre sıfırla</button>
+        <button class="uDel dan" style="padding:4px 10px;font-size:12px">Sil</button></div></td></tr>`).join("");
+    renderMatrix();
+  } catch (e) { toast(e.message, 1); }
+}
+
+$("#userBody").addEventListener("change", async e => {
+  if (!e.target.classList.contains("uRole")) return;
+  const name = e.target.closest("tr").dataset.u;
+  try { await API.setRole(name, e.target.value); toast(`${name} → ${e.target.value}`); } catch (er) { toast(er.message, 1); loadUsers(); }
+});
+$("#userBody").addEventListener("click", async e => {
+  const tr = e.target.closest("tr"); if (!tr) return; const name = tr.dataset.u;
+  if (e.target.classList.contains("uDel")) confirm2(e.target, async () => {
+    try { await API.deleteUser(name); toast("Silindi"); loadUsers(); } catch (er) { toast(er.message, 1); } });
+  if (e.target.classList.contains("uPw")) {
+    const td = e.target.parentElement;
+    td.innerHTML = `<input type="password" placeholder="yeni şifre" minlength="8" style="width:140px;padding:4px 8px" autocomplete="new-password">
+      <button class="pri" style="padding:4px 10px;font-size:12px">Kaydet</button>`;
+    const inp = td.querySelector("input"); inp.focus();
+    td.querySelector("button").onclick = async () => {
+      try { await API.resetPass(name, inp.value); toast("Şifre güncellendi"); loadUsers(); } catch (er) { toast(er.message, 1); } };
+  }
+});
+
+$("#addUser").addEventListener("submit", async e => {
+  e.preventDefault();
+  try { await API.addUser({ name: $("#nuName").value.trim(), pass: $("#nuPass").value, role: $("#nuRole").value });
+    toast("Kullanıcı eklendi"); e.target.reset(); loadUsers(); } catch (er) { toast(er.message, 1); }
+});
+
+function renderMatrix(){
+  const ro = Object.keys(roles);
+  $("#roleMatrix").innerHTML = `<thead><tr><th>Yetki</th>${ro.map(r => `<th>${r}</th>`).join("")}</tr></thead><tbody>` +
+    Object.entries(PERMS).map(([k, l]) => `<tr><td>${l}</td>${ro.map(r =>
+      `<td><input type="checkbox" data-r="${r}" data-k="${k}" ${roles[r].includes(k) ? "checked" : ""} ${r === "admin" ? "disabled" : ""}></td>`).join("")}</tr>`).join("") + "</tbody>";
+}
+$("#saveRoles").onclick = async () => {
+  const r = {}; Object.keys(roles).forEach(x => r[x] = []);
+  $$("#roleMatrix input:checked").forEach(c => r[c.dataset.r].push(c.dataset.k));
+  try { await API.saveRoles(r); toast("Yetkiler kaydedildi — kullanıcılar bir sonraki girişte etkilenir"); loadUsers(); } catch (e) { toast(e.message, 1); }
+};
+
+/* ===================== NETWORK ===================== */
+let netCfg = null, netMode = "static";
+const ip2n = s => { const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s.trim());
+  if (!m || m.slice(1).some(x => +x > 255)) return null; return ((+m[1] << 24) | (+m[2] << 16) | (+m[3] << 8) | +m[4]) >>> 0; };
+const maskOk = n => n !== null && n !== 0 && ((~n >>> 0) & ((~n >>> 0) + 1)) === 0;   // ardışık 1'ler
+
+function setMode(m){
+  netMode = m;
+  $$("#netMode button").forEach(b => b.classList.toggle("on", b.dataset.m === m));
+  $("#netStatic").classList.toggle("hidden", m !== "static");
+  $("#netDhcpNote").classList.toggle("hidden", m !== "dhcp");
+  $$("#netStatic input").forEach(i => i.required = m === "static" && (i.id === "nIp" || i.id === "nMask"));
+  $("#netWarn").textContent = m === "static"
+    ? "Uygulandığında bağlantı kopar ve tarayıcı yeni adrese yönlendirilir."
+    : "Uygulandığında bağlantı kopar. Yeni adresi DHCP sunucusundan (modem arayüzü) ya da UART konsolundan (`net` komutu) öğrenebilirsin.";
+}
+$("#netMode").onclick = e => { const b = e.target.closest("button"); if (b) setMode(b.dataset.m); };
+
+function fillNet(c){
+  setMode(c.mode);
+  $("#nIp").value = c.ip; $("#nMask").value = c.mask; $("#nGw").value = c.gw || ""; $("#nDns").value = c.dns || ""; $("#nHost").value = c.host || "";
+  $("#nFallback").textContent = c.ip;
+  $$("#netForm input.ip").forEach(i => i.classList.remove("bad"));
+}
+
+async function loadNet(){
+  try {
+    const j = await API.net(); netCfg = j.config; const a = j.active;
+    $("#netCur").innerHTML = [
+      ["Mod", a.mode === "dhcp" ? "DHCP" : "Statik"], ["Bağlantı", a.link ? "Bağlı · " + a.speed : "Yok"], ["MAC", a.mac],
+      ["IP", a.ip], ["Maske", a.mask], ["Ağ geçidi", a.gw || "–"], ["DNS", a.dns || "–"],
+      ...(a.lease ? [["DHCP sunucu", a.lease.server], ["Kira kalan", fmtUp(a.lease.left)]] : [])
+    ].map(([k, v]) => `<span>${k}</span><span>${esc(v)}</span>`).join("");
+    fillNet(netCfg);
+  } catch (e) { toast(e.message, 1); }
+}
+$("#netReset").onclick = () => netCfg && fillNet(netCfg);
+$$("#netForm input.ip").forEach(i => i.addEventListener("input", () => i.classList.remove("bad")));
+
+function validateNet(){
+  if (netMode !== "static") return null;
+  const f = { ip: $("#nIp"), mask: $("#nMask"), gw: $("#nGw"), dns: $("#nDns") };
+  const ip = ip2n(f.ip.value), mask = ip2n(f.mask.value);
+  const gw = f.gw.value.trim() ? ip2n(f.gw.value) : 0, dns = f.dns.value.trim() ? ip2n(f.dns.value) : 0;
+  const bad = (el, msg) => { el.classList.add("bad"); el.focus(); return msg; };
+  if (ip === null)    return bad(f.ip, "Geçersiz IP adresi");
+  if (!maskOk(mask))  return bad(f.mask, "Geçersiz alt ağ maskesi");
+  const net = (ip & mask) >>> 0, bc = (net | (~mask >>> 0)) >>> 0;
+  if (mask !== 0xFFFFFFFF && (ip === net || ip === bc)) return bad(f.ip, "IP, ağ ya da broadcast adresi olamaz");
+  if (gw === null)    return bad(f.gw, "Geçersiz ağ geçidi");
+  if (gw && ((gw & mask) >>> 0) !== net) return bad(f.gw, "Ağ geçidi aynı alt ağda olmalı");
+  if (dns === null)   return bad(f.dns, "Geçersiz DNS");
+  return null;
+}
+
+$("#netForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const err = validateNet(); if (err) return toast(err, 1);
+  const c = { mode: netMode, ip: $("#nIp").value.trim(), mask: $("#nMask").value.trim(), gw: $("#nGw").value.trim(),
+              dns: $("#nDns").value.trim(), host: $("#nHost").value.trim(), rollback: $("#nRollback").checked };
+  confirm2($("#netApply"), async () => {
+    try {
+      await API.setNet(c);
+      if (MOCK) { toast("Uygulandı (test modu)"); return loadNet(); }
+      if (c.mode === "static") {
+        toast("Uygulandı — " + c.ip + " adresine yönlendiriliyorsun...");
+        setTimeout(() => location.href = "http://" + c.ip + "/", 3000);
+      } else toast("Uygulandı — bağlantı kopacak, yeni adresi DHCP sunucusundan öğren");
+    } catch (er) { toast(er.message, 1); }
+  });
+});
+
+/* ===================== ACCOUNT ===================== */
+$("#pwForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  if ($("#pwNew").value !== $("#pwNew2").value) return toast("Yeni şifreler eşleşmiyor", 1);
+  try { await API.changePass($("#pwOld").value, $("#pwNew").value); toast("Şifre değiştirildi"); e.target.reset(); }
+  catch (er) { toast(er.message, 1); }
+});
+</script>
+</body>
+</html>

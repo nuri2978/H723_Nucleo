@@ -1,0 +1,94 @@
+# ===========================================================================
+# NUCLEO-H723ZG firmware: FreeRTOS + lwIP web sunucusu + WASM script motoru
+# ===========================================================================
+cmake_minimum_required(VERSION 3.22)
+
+if(NOT CMAKE_TOOLCHAIN_FILE)
+    set(CMAKE_TOOLCHAIN_FILE ${CMAKE_SOURCE_DIR}/cmake/arm-none-eabi.cmake)
+endif()
+
+project(h723_fw VERSION 0.1.0 LANGUAGES C ASM)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+# ---------------------------------------------------------------------------
+# Flash yerleşimi (1 MB, 8 x 128 KB sektör)
+#   Sektör 0     : bootloader (H723_WITH_BOOTLOADER=ON ise)
+#   Sektör 0/1-4 : uygulama
+#   Sektör 5-7   : kalıcı depolama (FlashDB KVDB, 384 KB)
+# ---------------------------------------------------------------------------
+option(H723_WITH_BOOTLOADER "Uygulamayı bootloader arkasına (0x08020000) yerleştir" OFF)
+
+set(FLASH_BASE_ADDR    0x08000000)
+set(FLASH_STORAGE_ADDR 0x080A0000)
+set(FLASH_STORAGE_SIZE 0x00060000)
+if(H723_WITH_BOOTLOADER)
+    set(APP_FLASH_ORIGIN 0x08020000)
+    set(APP_FLASH_SIZE   0x00080000)
+else()
+    set(APP_FLASH_ORIGIN 0x08000000)
+    set(APP_FLASH_SIZE   0x000A0000)
+endif()
+
+configure_file(${CMAKE_SOURCE_DIR}/linker/h723_app.ld.in ${CMAKE_BINARY_DIR}/h723_app.ld @ONLY)
+
+include(cmake/third_party.cmake)
+
+# ---------------------------------------------------------------------------
+# Web arayüzü: index.html -> gzip -> web_index.h (MOCK=false)
+# ---------------------------------------------------------------------------
+set(WEB_GEN_DIR ${CMAKE_BINARY_DIR}/generated)
+add_custom_command(
+    OUTPUT  ${WEB_GEN_DIR}/web_index.h
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${WEB_GEN_DIR}
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/html2c.py
+            ${CMAKE_SOURCE_DIR}/web/index.html ${WEB_GEN_DIR}/web_index.h
+    DEPENDS ${CMAKE_SOURCE_DIR}/web/index.html ${CMAKE_SOURCE_DIR}/tools/html2c.py
+    COMMENT "index.html -> web_index.h (gzip)")
+add_custom_target(web_assets DEPENDS ${WEB_GEN_DIR}/web_index.h)
+
+# ---------------------------------------------------------------------------
+# Firmware
+# ---------------------------------------------------------------------------
+file(GLOB_RECURSE FW_SRCS CONFIGURE_DEPENDS
+    ${CMAKE_SOURCE_DIR}/firmware/*.c)
+
+string(TIMESTAMP FW_BUILD_DATE "%Y-%m-%d")
+
+add_executable(h723_fw
+    ${CMAKE_SOURCE_DIR}/third_party/cmsis_device_h7/Source/Templates/gcc/startup_stm32h723xx.s
+    ${CMAKE_SOURCE_DIR}/third_party/cmsis_device_h7/Source/Templates/system_stm32h7xx.c
+    ${FW_SRCS})
+set_target_properties(h723_fw PROPERTIES SUFFIX ".elf")
+add_dependencies(h723_fw web_assets)
+
+target_include_directories(h723_fw PRIVATE
+    ${CMAKE_SOURCE_DIR}/firmware
+    ${WEB_GEN_DIR})
+
+target_compile_definitions(h723_fw PRIVATE
+    FW_VERSION="v${PROJECT_VERSION}"
+    FW_BUILD_DATE="${FW_BUILD_DATE}"
+    APP_FLASH_ORIGIN=${APP_FLASH_ORIGIN}
+    FLASH_STORAGE_ADDR=${FLASH_STORAGE_ADDR}
+    FLASH_STORAGE_SIZE=${FLASH_STORAGE_SIZE})
+
+target_compile_options(h723_fw PRIVATE
+    $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Wno-unused-parameter -Wshadow -Wstrict-prototypes>)
+
+target_link_libraries(h723_fw PRIVATE stm32_hal freertos lwip lan8742)
+
+target_link_options(h723_fw PRIVATE
+    -T${CMAKE_BINARY_DIR}/h723_app.ld
+    -Wl,-Map=${CMAKE_BINARY_DIR}/h723_fw.map,--cref)
+set_target_properties(h723_fw PROPERTIES LINK_DEPENDS ${CMAKE_BINARY_DIR}/h723_app.ld)
+
+add_custom_command(TARGET h723_fw POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} -O ihex   $<TARGET_FILE:h723_fw> ${CMAKE_BINARY_DIR}/h723_fw.hex
+    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:h723_fw> ${CMAKE_BINARY_DIR}/h723_fw.bin
+    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:h723_fw>
+    COMMENT "hex/bin üretiliyor")
