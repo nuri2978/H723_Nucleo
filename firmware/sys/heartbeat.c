@@ -7,6 +7,10 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "board.h"
+#include "gpio/pin_manager.h"
+
+#define HB_PORT_INDEX 1U        /* PB */
+#define HB_PIN_INDEX  0U        /* PB0 = LD1 */
 
 #define HEARTBEAT_PERIOD_MS 500U
 
@@ -51,17 +55,28 @@ void heartbeat_start_task(void)
     gpio.Speed = GPIO_SPEED_FREQ_LOW;
     HAL_GPIO_Init(LED1_PORT, &gpio);
 
+    (void)pm_set_system(HB_PORT_INDEX, HB_PIN_INDEX, true);
     xTaskCreate(heartbeat_task, "Heartbeat", 128, NULL, 1, NULL);
 }
 
 /**
- * @brief Heartbeat durumunu değiştirir.
+ * @brief Heartbeat durumunu değiştirir; LD1'in sahipliğini pin yöneticisinde
+ *        SYSTEM <-> NONE arasında taşır. LD1 script'teyse başlatılamaz.
  */
 bool heartbeat_set_enabled(bool enable)
 {
-    s_enabled = enable;
-    if (!enable) {
+    if (enable == s_enabled) {
+        return true;
+    }
+    if (enable) {
+        if (pm_set_system(HB_PORT_INDEX, HB_PIN_INDEX, true) != PM_OK) {
+            return false;
+        }
+        s_enabled = true;
+    } else {
+        s_enabled = false;
         led_set(false);
+        (void)pm_set_system(HB_PORT_INDEX, HB_PIN_INDEX, false);
     }
     return true;
 }

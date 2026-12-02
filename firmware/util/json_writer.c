@@ -139,6 +139,25 @@ void jw_strn(json_writer_t *w, const char *s, size_t n)
     outc(w, '"');
 }
 
+/** @brief Akış string'ini başlatır. */
+void jw_str_begin(json_writer_t *w)
+{
+    separator(w);
+    outc(w, '"');
+}
+
+/** @brief Akış string'ine parça ekler. */
+void jw_str_chunk(json_writer_t *w, const char *s, size_t n)
+{
+    escaped(w, s, n);
+}
+
+/** @brief Akış string'ini kapatır. */
+void jw_str_end(json_writer_t *w)
+{
+    outc(w, '"');
+}
+
 /** @brief '\0' sonlu string değer yazar. */
 void jw_str(json_writer_t *w, const char *s)
 {

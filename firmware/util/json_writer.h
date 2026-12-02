@@ -43,6 +43,12 @@ void jw_key(json_writer_t *w, const char *key);
 void jw_str(json_writer_t *w, const char *s);
 /** @brief En fazla n baytlık string değer yazar. */
 void jw_strn(json_writer_t *w, const char *s, size_t n);
+/** @brief Parça parça yazılacak bir string değeri açar ('"'). */
+void jw_str_begin(json_writer_t *w);
+/** @brief Açık string'e kaçışlı parça ekler. */
+void jw_str_chunk(json_writer_t *w, const char *s, size_t n);
+/** @brief Açık string'i kapatır ('"'). */
+void jw_str_end(json_writer_t *w);
 /** @brief İşaretli tamsayı yazar. */
 void jw_int(json_writer_t *w, int64_t v);
 /** @brief true/false yazar. */

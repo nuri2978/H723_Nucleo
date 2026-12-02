@@ -6,3 +6,5 @@ build*/
 *.map
 __pycache__/
 .vscode/
+*.wasm
+*.aot

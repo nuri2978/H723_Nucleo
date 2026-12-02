@@ -13,6 +13,10 @@
 #include "auth/user_db.h"
 #include "core/mpu_cache.h"
 #include "core/system_clock.h"
+#include "gpio/pin_manager.h"
+#include "script/script_host.h"
+#include "script/script_log.h"
+#include "script/script_store.h"
 #include "drivers/reset_cause.h"
 #include "drivers/rng.h"
 #include "net/http.h"
@@ -87,6 +91,8 @@ static void app_init_task(void *arg)
     }
     userdb_init();
     session_init();
+    script_store_init();
+    script_engine_init();
 
     net_config_defaults(&net);
     net_init(&net);
@@ -95,6 +101,7 @@ static void app_init_task(void *arg)
     console_start_task();
 
     userdb_benchmark();
+    script_engine_autorun();
     log_printf("init: hazır");
     vTaskDelete(NULL);
 }
@@ -120,6 +127,8 @@ int main(void)
     log_printf("H723 firmware %s (%s), %lu MHz, reset: %s", FW_VERSION, FW_BUILD_DATE,
                (unsigned long)(HAL_RCC_GetSysClockFreq() / 1000000UL), reset_cause_str());
 
+    pm_init();
+    script_log_init();
     heartbeat_start_task();
     monitor_start_task();
     xTaskCreate(app_init_task, "AppInit", 2048, NULL, 4, NULL);

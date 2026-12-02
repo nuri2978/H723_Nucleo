@@ -9,6 +9,7 @@
 
 #include "drivers/reset_cause.h"
 #include "net/net_manager.h"
+#include "script/script_host.h"
 #include "sys/monitor.h"
 #include "util/fmt.h"
 
@@ -27,13 +28,20 @@ static const char *link_speed_str(const eth_link_t *l)
 }
 
 /**
- * @brief Script motoru durumunu yazar. (Adım 4'te script motoruna bağlanacak.)
+ * @brief Script motoru durumunu yazar: {state:"idle"|"running",name,t}.
  */
 static void write_script_state(json_writer_t *w)
 {
+    script_status_t st;
+
+    script_engine_status(&st);
     jw_key(w, "script");
     jw_obj_begin(w);
-    jw_kv_str(w, "state", "idle");
+    jw_kv_str(w, "state", st.running ? "running" : "idle");
+    if (st.running) {
+        jw_kv_str(w, "name", st.name);
+        jw_kv_int(w, "t", st.elapsed_s);
+    }
     jw_obj_end(w);
 }
 

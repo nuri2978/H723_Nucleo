@@ -249,6 +249,29 @@ int storage_read(const char *key, void *buf, size_t cap)
 }
 
 /**
+ * @brief Değerin [offset, offset+len) aralığını kopyalar.
+ */
+int storage_read_part(const char *key, size_t offset, void *buf, size_t len)
+{
+    struct fdb_kv kv;
+    int n = STORAGE_NOT_FOUND;
+
+    if (!s_ready) {
+        return STORAGE_NOT_FOUND;
+    }
+    db_lock();
+    if (fdb_kv_get_obj(&s_kvdb, key, &kv) != NULL) {
+        n = 0;
+        if (offset < kv.value_len) {
+            n = (int)((kv.value_len - offset) < len ? (kv.value_len - offset) : len);
+            memcpy(buf, (const void *)(FLASH_STORAGE_ADDR + kv.addr.value + offset), (size_t)n);
+        }
+    }
+    db_unlock();
+    return n;
+}
+
+/**
  * @brief Değerin uzunluğunu döndürür.
  */
 int storage_size(const char *key)

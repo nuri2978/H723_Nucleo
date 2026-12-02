@@ -36,6 +36,12 @@ void storage_start_task(void);
  */
 int storage_read(const char *key, void *buf, size_t cap);
 
+/**
+ * @brief Değerin bir parçasını okur (büyük değerleri küçük buffer'la akıtmak için).
+ * @return Kopyalanan bayt sayısı (değer sonunda 0) veya STORAGE_NOT_FOUND
+ */
+int storage_read_part(const char *key, size_t offset, void *buf, size_t len);
+
 /** @brief Değerin uzunluğu, yoksa STORAGE_NOT_FOUND. */
 int storage_size(const char *key);
 

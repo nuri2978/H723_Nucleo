@@ -54,3 +54,17 @@ int _isatty(int fd)
     (void)fd;
     return 1;
 }
+
+/** @brief Süreç kimliği (tek süreç). */
+int _getpid(void)
+{
+    return 1;
+}
+
+/** @brief Sinyal gönderme desteklenmez (abort() bunu çağırır). */
+int _kill(int pid, int sig)
+{
+    (void)pid; (void)sig;
+    errno = EINVAL;
+    return -1;
+}
