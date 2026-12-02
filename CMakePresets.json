@@ -15,11 +15,18 @@
       "inherits": "base",
       "displayName": "Release (bootloader arkasında, 0x08020000)",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "H723_WITH_BOOTLOADER": "ON" }
+    },
+    {
+      "name": "uart-demo",
+      "inherits": "base",
+      "displayName": "UART demo (Ethernet/web yok, yönetim terminalden)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "H723_UART_ONLY": "ON" }
     }
   ],
   "buildPresets": [
     { "name": "debug",      "configurePreset": "debug" },
     { "name": "release",    "configurePreset": "release" },
-    { "name": "release-bl", "configurePreset": "release-bl" }
+    { "name": "release-bl", "configurePreset": "release-bl" },
+    { "name": "uart-demo",  "configurePreset": "uart-demo" }
   ]
 }

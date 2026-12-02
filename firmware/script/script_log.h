@@ -41,6 +41,9 @@ void script_log_printf(script_log_class_t cls, const char *fmt, ...) __attribute
  */
 bool script_log_next(uint32_t *since, script_log_line_t *out);
 
+/** @brief Son yazılan satırın sıra numarası. */
+uint32_t script_log_seq(void);
+
 /** @brief Sınıfın JSON'daki "c" değeri. */
 const char *script_log_class_str(uint8_t cls);
 

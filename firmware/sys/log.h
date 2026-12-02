@@ -6,6 +6,7 @@
 #define LOG_H
 
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 /** @brief USART3'ü 115200-8N1 olarak başlatır. Zamanlayıcıdan önce çağrılmalı. */
@@ -26,5 +27,11 @@ void log_write_raw(const char *s, unsigned len);
  * @return Karakter (0-255) veya zaman aşımında -1
  */
 int log_getc(uint32_t timeout_ms);
+
+/** @brief true iken log_printf satırları atılır (konsol ham çıktısı etkilenmez). */
+void log_set_quiet(bool quiet);
+
+/** @brief Konsol giriş buffer'ındaki bekleyen karakterleri atar. */
+void log_rx_flush(void);
 
 #endif /* LOG_H */

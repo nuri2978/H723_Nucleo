@@ -22,6 +22,7 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 #   Sektör 5-7   : kalıcı depolama (FlashDB KVDB, 384 KB)
 # ---------------------------------------------------------------------------
 option(H723_WITH_BOOTLOADER "Uygulamayı bootloader arkasına (0x08020000) yerleştir" OFF)
+option(H723_UART_ONLY "Demo: Ethernet/web yok, tüm yönetim UART terminalinden" OFF)
 
 set(FLASH_BASE_ADDR    0x08000000)
 set(FLASH_STORAGE_ADDR 0x080A0000)
@@ -57,6 +58,14 @@ add_custom_target(web_assets DEPENDS ${WEB_GEN_DIR}/web_index.h)
 file(GLOB_RECURSE FW_SRCS CONFIGURE_DEPENDS
     ${CMAKE_SOURCE_DIR}/firmware/*.c)
 
+# UART demo: ağ yığını, web sunucusu ve REST API derlenmez; script yükleme için
+# bootloader'daki donanımdan bağımsız YMODEM alıcısı uygulamaya eklenir.
+if(H723_UART_ONLY)
+    list(FILTER FW_SRCS EXCLUDE REGEX "/firmware/(api|net)/")
+    list(FILTER FW_SRCS EXCLUDE REGEX "/firmware/(drivers/ethernetif|auth/session)\\.c$")
+    list(APPEND FW_SRCS ${CMAKE_SOURCE_DIR}/bootloader/ymodem.c ${CMAKE_SOURCE_DIR}/common/crc32.c)
+endif()
+
 string(TIMESTAMP FW_BUILD_DATE "%Y-%m-%d")
 
 add_executable(h723_fw
@@ -64,11 +73,14 @@ add_executable(h723_fw
     ${CMAKE_SOURCE_DIR}/third_party/cmsis_device_h7/Source/Templates/system_stm32h7xx.c
     ${FW_SRCS})
 set_target_properties(h723_fw PROPERTIES SUFFIX ".elf")
-add_dependencies(h723_fw web_assets)
+if(NOT H723_UART_ONLY)
+    add_dependencies(h723_fw web_assets)
+endif()
 
 target_include_directories(h723_fw PRIVATE
     ${CMAKE_SOURCE_DIR}/firmware
     ${CMAKE_SOURCE_DIR}/common
+    ${CMAKE_SOURCE_DIR}/bootloader
     ${WEB_GEN_DIR})
 
 target_compile_definitions(h723_fw PRIVATE
@@ -77,12 +89,17 @@ target_compile_definitions(h723_fw PRIVATE
     APP_FLASH_ORIGIN=${APP_FLASH_ORIGIN}
     FLASH_STORAGE_ADDR=${FLASH_STORAGE_ADDR}
     FLASH_STORAGE_SIZE=${FLASH_STORAGE_SIZE}
-    H723_WITH_BOOTLOADER=$<BOOL:${H723_WITH_BOOTLOADER}>)
+    H723_WITH_BOOTLOADER=$<BOOL:${H723_WITH_BOOTLOADER}>
+    H723_UART_ONLY=$<BOOL:${H723_UART_ONLY}>)
 
 target_compile_options(h723_fw PRIVATE
     $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Wno-unused-parameter -Wshadow -Wstrict-prototypes>)
 
-target_link_libraries(h723_fw PRIVATE stm32_hal freertos lwip lan8742 flashdb jsmn lua)
+if(H723_UART_ONLY)
+    target_link_libraries(h723_fw PRIVATE stm32_hal freertos flashdb jsmn lua)
+else()
+    target_link_libraries(h723_fw PRIVATE stm32_hal freertos lwip lan8742 flashdb jsmn lua)
+endif()
 
 target_link_options(h723_fw PRIVATE
     -u _printf_float                     # Lua: print(3.14), string.format("%.1f")

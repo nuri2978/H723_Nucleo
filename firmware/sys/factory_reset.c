@@ -56,6 +56,10 @@ void factory_reset_apply(void)
 {
     (void)storage_delete("cfg/net.json");
     userdb_factory_reset();
+#if H723_UART_ONLY
+    log_printf("Fabrika ayarları yüklendi (kullanıcı: admin/admin123)");
+#else
     log_printf("Fabrika ayarları yüklendi (ağ: 192.168.10.50, kullanıcı: admin/admin123)");
+#endif
     HAL_GPIO_WritePin(LED2_PORT, LED2_PIN, GPIO_PIN_RESET);
 }

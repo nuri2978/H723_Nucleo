@@ -105,3 +105,14 @@ const char *script_log_class_str(uint8_t cls)
     default:         return "";
     }
 }
+
+/** @brief Son yazılan satırın sıra numarası (yeni satırları izlemek için başlangıç). */
+uint32_t script_log_seq(void)
+{
+    uint32_t seq;
+
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    seq = s_seq;
+    xSemaphoreGive(s_mutex);
+    return seq;
+}

@@ -9,7 +9,11 @@
 #include "task.h"
 
 #include "board.h"
+#if !H723_UART_ONLY
 #include "auth/session.h"
+#include "net/http.h"
+#include "net/net_manager.h"
+#endif
 #include "auth/user_db.h"
 #include "core/crash.h"
 #include "core/mpu_cache.h"
@@ -20,8 +24,6 @@
 #include "script/script_store.h"
 #include "drivers/reset_cause.h"
 #include "drivers/rng.h"
-#include "net/http.h"
-#include "net/net_manager.h"
 #include "sys/clock.h"
 #include "sys/console.h"
 #include "sys/factory_reset.h"
@@ -78,6 +80,7 @@ static void board_gpio_init(void)
 /**
  * @brief Ağ ve uygulama servislerini başlatan tek seferlik task.
  *        lwIP başlatma zamanlayıcı gerektirdiği için burada yapılır.
+ *        UART demo derlemesinde ağ yoktur; yönetim yalnızca terminalden yapılır.
  */
 static void app_init_task(void *arg)
 {
@@ -89,12 +92,14 @@ static void app_init_task(void *arg)
         factory_reset_apply();
     }
     userdb_init();
-    session_init();
     script_store_init();
     script_engine_init();
 
+#if !H723_UART_ONLY
+    session_init();
     net_init();
     http_server_start();
+#endif
     console_start_task();
 
     userdb_benchmark();

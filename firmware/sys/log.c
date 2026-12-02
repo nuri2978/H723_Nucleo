@@ -14,12 +14,13 @@
 #include "board.h"
 
 #define LOG_LINE_MAX   192
-#define LOG_RX_BUFFER  128
+#define LOG_RX_BUFFER  2048           /* kod yapıştırma ve YMODEM blokları için */
 #define UART_IRQ_PRIO  6
 
 static UART_HandleTypeDef   s_uart;
 static SemaphoreHandle_t    s_mutex;
 static StreamBufferHandle_t s_rx;
+static volatile bool        s_quiet;
 
 /**
  * @brief USART3 pinlerini (PD8/PD9, AF7) ve periferi yapılandırır.
@@ -117,6 +118,23 @@ void log_write_raw(const char *s, unsigned len)
 }
 
 /**
+ * @brief Sistem log satırlarını geçici olarak susturur (ör. YMODEM aktarımı
+ *        sırasında araya giren satırlar protokolü bozmasın diye).
+ */
+void log_set_quiet(bool quiet)
+{
+    s_quiet = quiet;
+}
+
+/**
+ * @brief Konsol giriş buffer'ını boşaltır (bekleyen karakterleri atar).
+ */
+void log_rx_flush(void)
+{
+    (void)xStreamBufferReset(s_rx);
+}
+
+/**
  * @brief Zaman damgalı log satırı biçimlendirir ve gönderir.
  */
 void log_printf(const char *fmt, ...)
@@ -124,7 +142,12 @@ void log_printf(const char *fmt, ...)
     char    line[LOG_LINE_MAX];
     va_list ap;
     uint32_t ms = HAL_GetTick();
-    int n = snprintf(line, sizeof line, "[%5lu.%03lu] ", (unsigned long)(ms / 1000U),
+    int n;
+
+    if (s_quiet) {
+        return;
+    }
+    n = snprintf(line, sizeof line, "[%5lu.%03lu] ", (unsigned long)(ms / 1000U),
                      (unsigned long)(ms % 1000U));
 
     va_start(ap, fmt);

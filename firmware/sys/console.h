@@ -8,6 +8,9 @@
 #define CONSOLE_H
 
 #include <stdarg.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #include "auth/perm.h"
 
@@ -30,5 +33,15 @@ void console_printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 /** @brief Oturum açmış terminal kullanıcısının adı ("" = yok). */
 const char *console_user(void);
+
+/**
+ * @brief Terminalden bir satır okur (yankı, backspace, Ctrl+C).
+ * @param hidden true ise karakterler yerine '*' basılır (şifre)
+ * @return Satır uzunluğu; zaman aşımında -1
+ */
+int console_read_line(char *buf, size_t cap, bool hidden, uint32_t timeout_ms);
+
+/** @brief Oturumun yetkisi var mı? Yoksa "Yetki yok" yazar. */
+bool console_require(perm_mask_t perm);
 
 #endif /* CONSOLE_H */

@@ -16,20 +16,25 @@
 #include "core/app_image.h"
 #include "auth/user_db.h"
 #include "drivers/reset_cause.h"
+#if !H723_UART_ONLY
+#include "drivers/ethernetif.h"
 #include "net/net_manager.h"
+#endif
 #include "sys/clock.h"
 #include "sys/console_cmds.h"
+#include "sys/factory_reset.h"
 #include "sys/heartbeat.h"
 #include "sys/log.h"
 #include "sys/monitor.h"
 #include "util/fmt.h"
 #include "util/sha256.h"
+#include "util/timeconv.h"
 
-#define CONSOLE_LINE_MAX     96
-#define CONSOLE_ARGV_MAX     8
+#define CONSOLE_LINE_MAX     160
+#define CONSOLE_ARGV_MAX     16
 #define CONSOLE_IDLE_MS      (30U * 60U * 1000U)
 #define CONSOLE_RL_KEY       0xFFFFFFFFUL      /* rate-limit anahtarı (IP yerine) */
-#define CONSOLE_TASK_STACK   1536U
+#define CONSOLE_TASK_STACK   2048U
 
 /** @brief Terminal oturumu. */
 typedef struct {
@@ -75,6 +80,19 @@ const char *console_user(void)
     return s_sess.logged_in ? s_sess.user : "";
 }
 
+/**
+ * @brief Oturumun yetkisini denetler; yoksa "Yetki yok" yazar.
+ * @return Yetki varsa true
+ */
+bool console_require(perm_mask_t perm)
+{
+    if ((s_sess.perms & perm) == perm) {
+        return true;
+    }
+    console_printf("Yetki yok\n");
+    return false;
+}
+
 /* ======================================================================== */
 /*  Satır okuma                                                               */
 /* ======================================================================== */
@@ -83,7 +101,7 @@ const char *console_user(void)
  * @brief Bir satır okur (yankı, backspace). hidden ise '*' basılır.
  * @return Satır uzunluğu; zaman aşımında -1
  */
-static int read_line(char *buf, size_t cap, bool hidden, uint32_t timeout_ms)
+int console_read_line(char *buf, size_t cap, bool hidden, uint32_t timeout_ms)
 {
     size_t n = 0;
 
@@ -146,12 +164,16 @@ static void login_prompt(void)
     user_info_t info;
     uint32_t wait;
 
+#if H723_UART_ONLY
+    console_printf("\nH723 UART terminali (demo) - giriş: ");
+#else
     console_printf("\nH723 konsol - giriş: ");
-    if (read_line(user, sizeof user, false, portMAX_DELAY) <= 0) {
+#endif
+    if (console_read_line(user, sizeof user, false, portMAX_DELAY) <= 0) {
         return;
     }
     console_printf("Şifre: ");
-    if (read_line(pass, sizeof pass, true, 60000U) < 0) {
+    if (console_read_line(pass, sizeof pass, true, 60000U) < 0) {
         return;
     }
 
@@ -258,7 +280,7 @@ static void cmd_passwd(int argc, char **argv)
 
     (void)argc; (void)argv;
     console_printf("Mevcut şifre: ");
-    if (read_line(old_pass, sizeof old_pass, true, 60000U) < 0) {
+    if (console_read_line(old_pass, sizeof old_pass, true, 60000U) < 0) {
         return;
     }
     if (!userdb_verify(s_sess.user, old_pass, &info)) {
@@ -266,11 +288,11 @@ static void cmd_passwd(int argc, char **argv)
         goto out;
     }
     console_printf("Yeni şifre: ");
-    if (read_line(p1, sizeof p1, true, 60000U) < 0) {
+    if (console_read_line(p1, sizeof p1, true, 60000U) < 0) {
         goto out;
     }
     console_printf("Yeni şifre (tekrar): ");
-    if (read_line(p2, sizeof p2, true, 60000U) < 0) {
+    if (console_read_line(p2, sizeof p2, true, 60000U) < 0) {
         goto out;
     }
     if (strcmp(p1, p2) != 0) {
@@ -285,6 +307,7 @@ out:
     secure_zero(p2, sizeof p2);
 }
 
+#if !H723_UART_ONLY
 /** @brief users: kullanıcı listesi. */
 static void cmd_users(int argc, char **argv)
 {
@@ -341,6 +364,56 @@ static void cmd_eth(int argc, char **argv)
                    (unsigned long)d.mmc_tx_good);
 }
 
+#endif /* !H723_UART_ONLY */
+
+/**
+ * @brief date [YYYY-MM-DD HH:MM]: saati gösterir ya da (yerel saatle) ayarlar.
+ *        UART demosunda SNTP olmadığı için saat buradan ayarlanır.
+ */
+static void cmd_date(int argc, char **argv)
+{
+    civil_time_t c = {0};
+    unsigned y, mo, d, h, mi;
+    char now[20];
+
+    if (argc == 3) {
+        if ((s_sess.perms & PERM_USERS) == 0U) {
+            console_printf("Saati yalnızca 'users' yetkisi olan ayarlayabilir\n");
+            return;
+        }
+        if (sscanf(argv[1], "%4u-%2u-%2u", &y, &mo, &d) != 3 || sscanf(argv[2], "%2u:%2u", &h, &mi) != 2 ||
+            y < 2025U || y > 2099U || mo < 1U || mo > 12U || d < 1U || d > 31U || h > 23U || mi > 59U) {
+            console_printf("Biçim: date 2026-12-02 14:30\n");
+            return;
+        }
+        c.year = (uint16_t)y; c.month = (uint8_t)mo; c.day = (uint8_t)d;
+        c.hour = (uint8_t)h;  c.min = (uint8_t)mi;
+        clock_set(civil_to_unix(&c) - (uint32_t)(CLOCK_TZ_OFFSET_MIN * 60));
+    } else if (argc != 1) {
+        console_printf("Kullanım: date [YYYY-MM-DD HH:MM]\n");
+        return;
+    }
+    clock_format(clock_now(), now, sizeof now);
+    console_printf("Saat: %s\n", clock_valid() ? now : "ayarlı değil ('date 2026-12-02 14:30')");
+}
+
+/** @brief factory: onay alıp kullanıcıları fabrika ayarına döndürür ve yeniden başlatır. */
+static void cmd_factory(int argc, char **argv)
+{
+    char ans[8];
+
+    (void)argc; (void)argv;
+    console_printf("Kullanıcılar ve ayarlar sıfırlanacak (script'ler korunur). Emin misiniz? (evet/hayır): ");
+    if (console_read_line(ans, sizeof ans, false, 30000U) <= 0 || strcmp(ans, "evet") != 0) {
+        console_printf("İptal edildi\n");
+        return;
+    }
+    factory_reset_apply();
+    console_printf("Fabrika ayarları yüklendi, yeniden başlatılıyor...\n");
+    vTaskDelay(pdMS_TO_TICKS(200));
+    NVIC_SystemReset();
+}
+
 /** @brief reboot: yazılım reset'i. */
 static void cmd_reboot(int argc, char **argv)
 {
@@ -366,18 +439,22 @@ static void cmd_update(int argc, char **argv)
 static void cmd_help(int argc, char **argv);
 
 static const console_cmd_t k_base_cmds[] = {
-    { "help",      0,               "help",                  cmd_help },
-    { "whoami",    0,               "whoami",                cmd_whoami },
-    { "logout",    0,               "logout",                cmd_logout },
-    { "passwd",    0,               "passwd",                cmd_passwd },
-    { "sysinfo",   PERM_DASH,       "sysinfo",               cmd_sysinfo },
-    { "tasks",     PERM_DASH,       "tasks",                 cmd_tasks },
-    { "heartbeat", PERM_SCRIPT_RUN, "heartbeat stop|start",  cmd_heartbeat },
+    { "help",      0,               "help                    bu liste",                 cmd_help },
+    { "whoami",    0,               "whoami                  oturum bilgisi",           cmd_whoami },
+    { "logout",    0,               "logout                  oturumu kapat",            cmd_logout },
+    { "passwd",    0,               "passwd                  kendi şifreni değiştir",   cmd_passwd },
+    { "sysinfo",   PERM_DASH,       "sysinfo                 sistem özeti",             cmd_sysinfo },
+    { "tasks",     PERM_DASH,       "tasks                   FreeRTOS task tablosu",    cmd_tasks },
+    { "date",      0,               "date [YYYY-MM-DD HH:MM] saati göster/ayarla",      cmd_date },
+    { "heartbeat", PERM_SCRIPT_RUN, "heartbeat stop|start    LD1 yeşil LED",            cmd_heartbeat },
+#if !H723_UART_ONLY
     { "net",       PERM_NET,        "net",                   cmd_net },
     { "eth",       PERM_NET,        "eth (Ethernet teşhis)", cmd_eth },
     { "users",     PERM_USERS,      "users",                 cmd_users },
-    { "reboot",    PERM_USERS,      "reboot",                cmd_reboot },
-    { "update",    PERM_USERS,      "update (bootloader/YMODEM)", cmd_update },
+#endif
+    { "reboot",    PERM_USERS,      "reboot                  yeniden başlat",           cmd_reboot },
+    { "factory",   PERM_USERS,      "factory                 fabrika ayarları",         cmd_factory },
+    { "update",    PERM_USERS,      "update                  firmware güncelle (YMODEM)", cmd_update },
 };
 
 /** @brief Komutu temel ve modül tablolarında arar. */
@@ -400,6 +477,7 @@ static const console_cmd_t *find_cmd(const char *name)
 static void cmd_help(int argc, char **argv)
 {
     (void)argc; (void)argv;
+    console_printf("Komutlar (yalnızca yetkinizin olduğu komutlar listelenir):\n");
     for (size_t i = 0; i < sizeof k_base_cmds / sizeof k_base_cmds[0]; i++) {
         if ((k_base_cmds[i].perm & s_sess.perms) == k_base_cmds[i].perm) {
             console_printf("  %s\n", k_base_cmds[i].usage);
@@ -449,7 +527,7 @@ static void console_task(void *arg)
             continue;
         }
         console_printf("%s@h723> ", s_sess.user);
-        if (read_line(line, sizeof line, false, CONSOLE_IDLE_MS) < 0) {
+        if (console_read_line(line, sizeof line, false, CONSOLE_IDLE_MS) < 0) {
             console_printf("\nZaman aşımı, oturum kapatıldı\n");
             memset(&s_sess, 0, sizeof s_sess);
             continue;

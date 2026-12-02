@@ -8,9 +8,11 @@
 #include "task.h"
 #include "stm32h7xx_hal.h"
 
+#if !H723_UART_ONLY
 #include "lwip/apps/sntp.h"
 #include "lwip/ip4_addr.h"
 #include "lwip/tcpip.h"
+#endif
 
 #include "sys/log.h"
 #include "util/timeconv.h"
@@ -129,6 +131,7 @@ void clock_format(uint32_t unix_time, char *buf, size_t cap)
     format_datetime(unix_time, CLOCK_TZ_OFFSET_MIN, buf, cap);
 }
 
+#if !H723_UART_ONLY
 /**
  * @brief lwIP SNTP_SET_SYSTEM_TIME kancası (tcpip_thread bağlamında).
  */
@@ -162,3 +165,4 @@ void clock_start_sntp(uint32_t gw_ip_net)
     sntp_init();
     UNLOCK_TCPIP_CORE();
 }
+#endif /* !H723_UART_ONLY */
