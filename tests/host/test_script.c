@@ -30,7 +30,16 @@ int pm_claim(uint32_t port, uint32_t pin, pm_owner_t o)
 int pm_release(uint32_t port, uint32_t pin, pm_owner_t o) { (void)o; g_owner[port][pin] = OWNER_NONE; return PM_OK; }
 int pm_mode(uint32_t port, uint32_t pin, pm_owner_t o, pm_mode_t m) { (void)port; (void)pin; (void)o; (void)m; return PM_OK; }
 int pm_write(uint32_t port, uint32_t pin, pm_owner_t o, bool v) { (void)o; g_level[port][pin] = v; g_writes++; return PM_OK; }
-int pm_read(uint32_t port, uint32_t pin, pm_owner_t o) { (void)port; (void)pin; (void)o; return 0; }
+static int g_btn_reads;   /* button_toggle için: belirli okumalarda B1 "basılı" */
+int pm_read(uint32_t port, uint32_t pin, pm_owner_t o)
+{
+    (void)o;
+    if (port == 2 && pin == 13) {
+        g_btn_reads++;
+        return (g_btn_reads % 20) >= 10;   /* 10 okuma bırakılı, 10 okuma basılı */
+    }
+    return 0;
+}
 void pm_pin_name(uint32_t port, uint32_t pin, char out[5]) { snprintf(out, 5, "P%c%u", 'A' + port, pin); }
 
 /* ---------------- Sahte log ve motor kancaları ---------------------------- */
@@ -65,7 +74,7 @@ static uint8_t *load_file(const char *path, uint32_t *size)
 static void reset_state(int stop_after)
 {
     memset(g_owner, 0, sizeof g_owner);
-    g_writes = g_delays = g_log_n = 0;
+    g_writes = g_delays = g_log_n = g_btn_reads = 0;
     g_stop_after = stop_after;
 }
 
@@ -130,6 +139,21 @@ int main(void)
     CHECK(g_owner[1][14] == OWNER_SCRIPT && g_owner[2][13] == OWNER_SCRIPT);
     CHECK(g_writes >= 5);
     CHECK(g_log_n == 1 && strcmp(g_log[0], "blink basladi") == 0);
+
+    /* led_toggle: LD2 (PE1) alınır ve yazılır; 50 dilim (500 ms) x 4 tur sonra durdurulur */
+    reset_state(200);
+    run_module(WASM_DIR "/led_toggle.wasm", exc, sizeof exc);
+    CHECK_STR(exc, "Exception: stopped");
+    CHECK(g_owner[4][1] == OWNER_SCRIPT);
+    CHECK(g_writes >= 4);
+    CHECK(g_log_n == 1 && strcmp(g_log[0], "LD2 toggle basladi") == 0);
+
+    /* button_toggle: her basılma kenarında LD3 ters çevrilir */
+    reset_state(120);
+    run_module(WASM_DIR "/button_toggle.wasm", exc, sizeof exc);
+    CHECK_STR(exc, "Exception: stopped");
+    CHECK(g_owner[1][14] == OWNER_SCRIPT && g_owner[2][13] == OWNER_SCRIPT);
+    CHECK(g_log_n >= 3 && strcmp(g_log[1], "LD3 ON") == 0 && strcmp(g_log[2], "LD3 OFF") == 0);
 
     /* sahiplenilmemiş pin */
     reset_state(1000);

@@ -31,7 +31,8 @@ if(CLANG_WASM)
         -msign-ext -mbulk-memory -Wl,--no-entry -Wl,--export=run -Wl,--allow-undefined
         -Wl,-z,stack-size=8192 -Wl,--strip-all)
     set(WASM_FILES)
-    foreach(src ${SCRIPT_DIR}/blink.c ${CMAKE_CURRENT_SOURCE_DIR}/wasm/unclaimed.c
+    foreach(src ${SCRIPT_DIR}/blink.c ${SCRIPT_DIR}/led_toggle.c ${SCRIPT_DIR}/button_toggle.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/wasm/unclaimed.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/wasm/retval.c)
         get_filename_component(n ${src} NAME_WE)
         add_custom_command(OUTPUT ${WASM_OUT}/${n}.wasm
