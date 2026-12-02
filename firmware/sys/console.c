@@ -317,6 +317,30 @@ static void cmd_net(int argc, char **argv)
                    st.link.speed_mbps, st.link.full_duplex ? "Full" : "Half", mac, ip, mask, gw, dns);
 }
 
+/** @brief eth: Ethernet sürücüsü teşhis sayaçları ve register'ları. */
+static void cmd_eth(int argc, char **argv)
+{
+    eth_diag_t d;
+
+    (void)argc; (void)argv;
+    ethernetif_diag(&d);
+    console_printf("RX çerçeve %lu, TX çerçeve %lu, TX zaman aşımı %lu, TX hata %lu\n",
+                   (unsigned long)d.rx_frames, (unsigned long)d.tx_frames,
+                   (unsigned long)d.tx_timeouts, (unsigned long)d.tx_errors);
+    console_printf("RX havuz boş %lu, havuz tükenmesi %lu, link değişimi %lu\n",
+                   (unsigned long)d.rx_pool_free, (unsigned long)d.rx_alloc_fail,
+                   (unsigned long)d.link_changes);
+    console_printf("DMA hata %lu (son 0x%08lX), kurtarma %lu, HAL durum %lu\n",
+                   (unsigned long)d.dma_errors, (unsigned long)d.last_dma_error,
+                   (unsigned long)d.recoveries, (unsigned long)d.hal_state);
+    console_printf("DMACSR 0x%08lX DMADSR 0x%08lX DMACIER 0x%08lX MACCR 0x%08lX\n",
+                   (unsigned long)d.dmacsr, (unsigned long)d.dmadsr, (unsigned long)d.dmacier,
+                   (unsigned long)d.maccr);
+    console_printf("MMC: RX unicast %lu, RX CRC hata %lu, TX iyi %lu\n",
+                   (unsigned long)d.mmc_rx_unicast, (unsigned long)d.mmc_rx_crc_err,
+                   (unsigned long)d.mmc_tx_good);
+}
+
 /** @brief reboot: yazılım reset'i. */
 static void cmd_reboot(int argc, char **argv)
 {
@@ -350,6 +374,7 @@ static const console_cmd_t k_base_cmds[] = {
     { "tasks",     PERM_DASH,       "tasks",                 cmd_tasks },
     { "heartbeat", PERM_SCRIPT_RUN, "heartbeat stop|start",  cmd_heartbeat },
     { "net",       PERM_NET,        "net",                   cmd_net },
+    { "eth",       PERM_NET,        "eth (Ethernet teşhis)", cmd_eth },
     { "users",     PERM_USERS,      "users",                 cmd_users },
     { "reboot",    PERM_USERS,      "reboot",                cmd_reboot },
     { "update",    PERM_USERS,      "update (bootloader/YMODEM)", cmd_update },

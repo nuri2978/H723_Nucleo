@@ -22,6 +22,7 @@
 #include "board.h"
 #include "core/mpu_cache.h"
 #include "lan8742.h"
+#include "sys/log.h"
 
 #define ETH_RX_BUFFER_SIZE   1536U
 #define ETH_RX_BUFFER_CNT    12U
@@ -52,6 +53,8 @@ static volatile uint32_t        s_rx_free_cnt;
 static volatile bool            s_rx_starved;
 static uint8_t                  s_mac[6];
 static volatile eth_link_t      s_link;
+static volatile eth_diag_t      s_diag;
+static volatile bool            s_error_pending;
 
 /* ======================================================================== */
 /*  PHY MDIO erişim katmanı (LAN8742 sürücüsü için)                          */
@@ -137,6 +140,7 @@ void HAL_ETH_RxAllocateCallback(uint8_t **buff)
         buf = s_rx_free[--s_rx_free_cnt];
     } else {
         s_rx_starved = true;
+        s_diag.rx_alloc_fail++;
     }
     taskEXIT_CRITICAL();
 
@@ -203,14 +207,18 @@ void HAL_ETH_TxCpltCallback(ETH_HandleTypeDef *heth)
     portYIELD_FROM_ISR(woken);
 }
 
-/** @brief DMA hata kesmesi: RX buffer yetersizliğinde alımı yeniden tetikler. */
+/**
+ * @brief DMA hata kesmesi: hatayı kaydeder ve EthIf task'ını uyandırır.
+ *        Log ISR'da yazılmaz; task bağlamında raporlanır.
+ */
 void HAL_ETH_ErrorCallback(ETH_HandleTypeDef *heth)
 {
     BaseType_t woken = pdFALSE;
 
-    if ((HAL_ETH_GetDMAError(heth) & ETH_DMACSR_RBU) == ETH_DMACSR_RBU) {
-        xSemaphoreGiveFromISR(s_rx_sem, &woken);
-    }
+    s_diag.dma_errors++;
+    s_diag.last_dma_error = HAL_ETH_GetDMAError(heth);
+    s_error_pending = true;
+    xSemaphoreGiveFromISR(s_rx_sem, &woken);
     portYIELD_FROM_ISR(woken);
 }
 
@@ -314,16 +322,19 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
     pbuf_ref(p);
     do {
         if (HAL_ETH_Transmit_IT(&s_heth, &s_tx_cfg) == HAL_OK) {
+            s_diag.tx_frames++;
             err = ERR_OK;
         } else if ((HAL_ETH_GetError(&s_heth) & HAL_ETH_ERROR_BUSY) != 0U) {
             /* Descriptor'lar dolu: bir gönderimin bitmesini bekle. */
             if (xSemaphoreTake(s_tx_sem, pdMS_TO_TICKS(ETH_TX_TIMEOUT_MS)) != pdTRUE) {
+                s_diag.tx_timeouts++;
                 pbuf_free(p);
                 return ERR_TIMEOUT;
             }
             HAL_ETH_ReleaseTxPacket(&s_heth);
             err = ERR_BUF;
         } else {
+            s_diag.tx_errors++;
             pbuf_free(p);
             err = ERR_IF;
         }
@@ -385,8 +396,11 @@ static void rx_drain(struct netif *netif)
     struct pbuf *p = NULL;
 
     while (HAL_ETH_ReadData(&s_heth, (void **)&p) == HAL_OK) {
-        if (p != NULL && netif->input(p, netif) != ERR_OK) {
-            pbuf_free(p);
+        if (p != NULL) {
+            s_diag.rx_frames++;
+            if (netif->input(p, netif) != ERR_OK) {
+                pbuf_free(p);
+            }
         }
         p = NULL;
     }
@@ -415,12 +429,16 @@ static void link_poll(struct netif *netif)
         HAL_ETH_Start_IT(&s_heth);
 
         s_link = l;
+        s_diag.link_changes++;
+        log_printf("eth: link up %u Mbps %s", l.speed_mbps, l.full_duplex ? "full" : "half");
         LOCK_TCPIP_CORE();
         netif_set_link_up(netif);
         UNLOCK_TCPIP_CORE();
     } else if (!up && s_link.up) {
         HAL_ETH_Stop_IT(&s_heth);
         s_link.up = false;
+        s_diag.link_changes++;
+        log_printf("eth: link down (PHY durum %ld)", (long)st);
         LOCK_TCPIP_CORE();
         netif_set_link_down(netif);
         UNLOCK_TCPIP_CORE();
@@ -428,7 +446,68 @@ static void link_poll(struct netif *netif)
 }
 
 /**
- * @brief EthIf task gövdesi: RX semaforunu bekler, periyodik olarak link'i yoklar.
+ * @brief DMA'nın fatal bus error vb. ile durması sonrası MAC/DMA'yı baştan kurar.
+ *        Descriptor'larda kalan RX buffer'ları ve gönderilmemiş TX pbuf'ları
+ *        serbest bırakılır; link yoklaması ETH'yi yeniden başlatır.
+ */
+static void eth_recover(struct netif *netif)
+{
+    LOCK_TCPIP_CORE();
+    netif_set_link_down(netif);
+    s_link.up = false;
+
+    CLEAR_BIT(s_heth.Instance->DMACTCR, ETH_DMACTCR_ST);
+    CLEAR_BIT(s_heth.Instance->DMACRCR, ETH_DMACRCR_SR);
+    CLEAR_BIT(s_heth.Instance->MACCR, ETH_MACCR_RE | ETH_MACCR_TE);
+    HAL_NVIC_DisableIRQ(ETH_IRQn);
+
+    for (uint32_t i = 0; i < ETH_RX_DESC_CNT; i++) {
+        if (s_rx_desc[i].BackupAddr0 != 0U) {
+            struct pbuf *p = (struct pbuf *)((uint8_t *)s_rx_desc[i].BackupAddr0 - offsetof(rx_buffer_t, data));
+            rx_pbuf_free(p);
+            s_rx_desc[i].BackupAddr0 = 0;
+        }
+    }
+    for (uint32_t i = 0; i < ETH_TX_DESC_CNT; i++) {
+        if (s_heth.TxDescList.PacketAddress[i] != NULL) {
+            pbuf_free((struct pbuf *)s_heth.TxDescList.PacketAddress[i]);
+            s_heth.TxDescList.PacketAddress[i] = NULL;
+        }
+    }
+    if (s_heth.RxDescList.pRxStart != NULL) {
+        pbuf_free((struct pbuf *)s_heth.RxDescList.pRxStart);
+        s_heth.RxDescList.pRxStart = NULL;
+    }
+
+    s_heth.gState = HAL_ETH_STATE_RESET;
+    if (HAL_ETH_Init(&s_heth) != HAL_OK) {
+        log_printf("eth: yeniden başlatma başarısız");
+    }
+    s_diag.recoveries++;
+    UNLOCK_TCPIP_CORE();
+}
+
+/**
+ * @brief Bekleyen DMA hatasını raporlar; DMA durmuşsa kurtarma yapar.
+ */
+static void handle_errors(struct netif *netif)
+{
+    if (!s_error_pending) {
+        return;
+    }
+    s_error_pending = false;
+    log_printf("eth: DMA hatası 0x%08lX (DMACSR 0x%08lX DMADSR 0x%08lX, durum %lu)",
+               (unsigned long)s_diag.last_dma_error, (unsigned long)s_heth.Instance->DMACSR,
+               (unsigned long)s_heth.Instance->DMADSR, (unsigned long)s_heth.gState);
+    if (s_heth.gState == HAL_ETH_STATE_ERROR) {
+        log_printf("eth: fatal bus error, Ethernet yeniden başlatılıyor");
+        eth_recover(netif);
+    }
+}
+
+/**
+ * @brief EthIf task gövdesi: RX semaforunu bekler (en fazla 100 ms; kesme
+ *        kaçsa da alım yoklanır), hataları işler, link'i yoklar.
  */
 static void ethif_task(void *arg)
 {
@@ -436,7 +515,9 @@ static void ethif_task(void *arg)
     TickType_t last_poll = 0;
 
     for (;;) {
-        if (xSemaphoreTake(s_rx_sem, pdMS_TO_TICKS(100)) == pdTRUE && s_link.up) {
+        (void)xSemaphoreTake(s_rx_sem, pdMS_TO_TICKS(100));
+        handle_errors(netif);
+        if (s_link.up) {
             rx_drain(netif);
         }
         if ((xTaskGetTickCount() - last_poll) >= pdMS_TO_TICKS(ETH_LINK_POLL_MS)) {
@@ -452,6 +533,25 @@ static void ethif_task(void *arg)
 void ethernetif_start_task(struct netif *netif)
 {
     xTaskCreate(ethif_task, "EthIf", ETHIF_TASK_STACK, netif, ETHIF_TASK_PRIO, NULL);
+}
+
+/**
+ * @brief Teşhis sayaçlarını ve önemli register'ları kopyalar.
+ */
+void ethernetif_diag(eth_diag_t *d)
+{
+    taskENTER_CRITICAL();
+    memcpy(d, (const void *)&s_diag, sizeof *d);
+    d->rx_pool_free = s_rx_free_cnt;
+    taskEXIT_CRITICAL();
+    d->hal_state      = s_heth.gState;
+    d->dmacsr         = ETH->DMACSR;
+    d->dmadsr         = ETH->DMADSR;
+    d->dmacier        = ETH->DMACIER;
+    d->maccr          = ETH->MACCR;
+    d->mmc_rx_unicast = ETH->MMCRUPGR;
+    d->mmc_rx_crc_err = ETH->MMCRCRCEPR;
+    d->mmc_tx_good    = ETH->MMCTPCGR;
 }
 
 /**

@@ -1,4 +1,4 @@
-# Hazır derlenmiş dosyalar (commit 73c2d54)
+# Hazır derlenmiş dosyalar (Ethernet teşhis sürümü)
 
 | Dosya | Ne için |
 |---|---|
