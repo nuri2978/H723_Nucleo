@@ -543,12 +543,14 @@ static void tcpip_thread_log(void)
     if (st != eRunning) {
         task_saved_pc(t, &pc, &lr);
     }
-    uint32_t calls, restarts, sr;
-    rng_stats(&calls, &restarts, &sr);
-    log_printf("eth: tcpip_thread %s PC %08lX LR %08lX stack boş %lu B | RNG çağrı %lu restart %lu SR %02lX",
+    rng_stats_t r;
+    rng_stats(&r);
+    log_printf("eth: tcpip_thread %s PC %08lX LR %08lX stack boş %lu B | RNG çağrı %lu kurtarma %lu "
+               "sıfırlama %lu yedek %lu SR %02lX",
                states[st <= eDeleted ? st : 5], (unsigned long)pc, (unsigned long)lr,
                (unsigned long)(uxTaskGetStackHighWaterMark(t) * sizeof(StackType_t)),
-               (unsigned long)calls, (unsigned long)restarts, (unsigned long)sr);
+               (unsigned long)r.calls, (unsigned long)r.recoveries, (unsigned long)r.resets,
+               (unsigned long)r.fallbacks, (unsigned long)r.sr);
 }
 
 /**

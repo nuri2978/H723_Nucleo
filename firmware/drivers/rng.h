@@ -17,12 +17,16 @@ uint32_t rng_u32(void);
 /** @brief Verilen buffer'ı rastgele baytlarla doldurur. */
 void rng_fill(void *buf, size_t len);
 
-/**
- * @brief Teşhis sayaçları.
- * @param[out] calls    rng_u32 çağrı sayısı
- * @param[out] restarts Seed/clock hatası nedeniyle yeniden başlatma sayısı
- * @param[out] sr       RNG_SR anlık değeri
- */
-void rng_stats(uint32_t *calls, uint32_t *restarts, uint32_t *sr);
+/** @brief Teşhis sayaçları. */
+typedef struct {
+    uint32_t calls;         /* rng_u32 çağrı sayısı */
+    uint32_t recoveries;    /* seed hatası kurtarma sayısı */
+    uint32_t resets;        /* RNG tam sıfırlama sayısı */
+    uint32_t fallbacks;     /* RNG kullanılamadığı için yedek üreteçle verilen değer */
+    uint32_t sr;            /* RNG_SR anlık değeri */
+} rng_stats_t;
+
+/** @brief Teşhis sayaçlarını doldurur. */
+void rng_stats(rng_stats_t *st);
 
 #endif /* RNG_H */
