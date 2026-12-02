@@ -13,6 +13,7 @@
 #include "lualib.h"
 
 #include "gpio/pin_manager.h"
+#include "script/lua_periph.h"
 #include "script/script_log.h"
 
 #define DELAY_SLICE_MS 10U
@@ -151,7 +152,7 @@ static int l_pin_claim(lua_State *L)
     case PM_OK:
         lua_pushboolean(L, 1);
         return 1;
-    case PM_ERR_DENIED: why = "izin listesinde değil"; break;
+    case PM_ERR_DENIED: why = "pin kilitli (config/script_pins.h)"; break;
     case PM_ERR_BUSY:   why = "başka bir sahipte (ör. heartbeat)"; break;
     default:            why = "geçersiz pin"; break;
     }
@@ -349,6 +350,7 @@ lua_State *lua_api_new(size_t mem_limit)
     lua_pushglobaltable(L);
     luaL_setfuncs(L, k_api, 0);
     lua_pop(L, 1);
+    lua_periph_register(L);
     set_constants(L);
     lua_sethook(L, stop_hook, LUA_MASKCOUNT, LUA_API_HOOK_COUNT);
     return L;

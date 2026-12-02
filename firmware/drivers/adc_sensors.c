@@ -7,12 +7,15 @@
  *   T      = (TS_raw16 * VDDA/3300 - TS_CAL1) * (T2 - T1) / (TS_CAL2 - TS_CAL1) + T1
  */
 #include "drivers/adc_sensors.h"
+#include "FreeRTOS.h"
+#include "semphr.h"
 #include "stm32h7xx_hal.h"
 #include "stm32h7xx_ll_adc.h"
 
 #define ADC_SAMPLE_COUNT 8U
 
 static ADC_HandleTypeDef s_adc;
+static SemaphoreHandle_t s_lock;        /* ADC3: Monitor ve script'ler paylaşır */
 
 /**
  * @brief ADC3 saatini ve periferini yapılandırır, ofset kalibrasyonu yapar.
@@ -28,6 +31,7 @@ bool adc_sensors_init(void)
     }
     __HAL_RCC_ADC3_CLK_ENABLE();
 
+    s_lock = xSemaphoreCreateMutex();
     s_adc.Instance                   = ADC3;
     s_adc.Init.ClockPrescaler        = ADC_CLOCK_ASYNC_DIV4;  /* 16 MHz */
     s_adc.Init.Resolution            = ADC_RESOLUTION_12B;
@@ -89,9 +93,16 @@ static bool adc_read_channel(uint32_t channel, uint32_t *raw)
 bool adc_sensors_read(int32_t *temp_x10, uint32_t *vdda_mv)
 {
     uint32_t vref_raw, ts_raw;
+    bool ok;
 
-    if (!adc_read_channel(ADC_CHANNEL_VREFINT, &vref_raw) ||
-        !adc_read_channel(ADC_CHANNEL_TEMPSENSOR, &ts_raw) || vref_raw == 0U) {
+    if (s_lock == NULL) {
+        return false;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    ok = adc_read_channel(ADC_CHANNEL_VREFINT, &vref_raw) &&
+         adc_read_channel(ADC_CHANNEL_TEMPSENSOR, &ts_raw) && vref_raw != 0U;
+    xSemaphoreGive(s_lock);
+    if (!ok) {
         return false;
     }
 
@@ -109,4 +120,20 @@ bool adc_sensors_read(int32_t *temp_x10, uint32_t *vdda_mv)
     *vdda_mv  = vdda;
     *temp_x10 = ((ts16 - cal1) * (t2 - t1) * 10) / (cal2 - cal1) + t1 * 10;
     return true;
+}
+
+/**
+ * @brief ADC3 kanalını mutex altında okur.
+ */
+bool adc_sensors_read_channel(uint32_t channel, uint32_t *raw12)
+{
+    bool ok;
+
+    if (s_lock == NULL) {
+        return false;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    ok = adc_read_channel(channel, raw12);
+    xSemaphoreGive(s_lock);
+    return ok;
 }

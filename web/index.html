@@ -703,12 +703,54 @@ const REF = [
     ["pin_toggle(pin)", "Çıkış pinini ters çevirir (yanıyorsa söndürür, sönükse yakar).", 'pin_toggle("PE1")'],
     ["pin_read(pin)", "Pinin seviyesini okur: <code>0</code> ya da <code>1</code>.", 'if pin_read("PC13") == 1 then print("basili") end'],
     ["pin_release(pin)", "Pini bırakır ve eski yapılandırmasına döndürür. Script bitince tüm pinler zaten otomatik bırakılır.", 'pin_release("PB14")'],
-    ["Pin yazımı", "Pin iki şekilde verilebilir: <code>\"PB14\"</code> metni ya da <code>PORT_B, 14</code>. Kart: LD1 <code>PB0</code> (önce terminalde <code>heartbeat stop</code>), LD2 <code>PE1</code>, LD3 <code>PB14</code>, B1 butonu <code>PC13</code>.", 'pin_toggle(PORT_E, 1)']
+    ["Pin yazımı", "Pin <code>\"PB14\"</code> metni olarak verilir (pin_* fonksiyonlarında <code>PORT_B, 14</code> da olur). Kart: LD1 <code>PB0</code> (önce terminalde <code>heartbeat stop</code>), LD2 <code>PE1</code>, LD3 <code>PB14</code>, B1 butonu <code>PC13</code>.", 'pin_toggle(PORT_E, 1)'],
+    ["Kilitli pinler", "Ethernet (<code>PA1 PA2 PA7 PB13 PC1 PC4 PC5 PG11 PG13</code>), konsol (<code>PD8 PD9</code>), SWD (<code>PA13 PA14 PB3</code>), saat (<code>PH0 PH1 PC14 PC15</code>) ve USB (<code>PA11 PA12</code>) pinleri kilitlidir; script bunlara hiçbir şekilde erişemez. Liste: <code>firmware/config/script_pins.h</code>.", ""]
   ]],
   ["H723 — Zaman ve çıktı", true, [
     ["delay_ms(ms)", "Belirtilen milisaniye kadar bekler. Bu sırada ■ Durdur algılanır.", "delay_ms(500)"],
     ["millis()", "Kart açıldığından beri geçen süre (ms).", 'print(millis() / 1000, "sn")'],
     ["print(...)", "Değerleri aralarına sekme koyarak bu konsola yazar.", 'print("deger:", 42)']
+  ]],
+  ["H723 — ADC (analog okuma)", true, [
+    ["adc_read(pin)", "Pindeki gerilimi okur: <code>0…4095</code> (12 bit; 0 V … VDDA). Pin ADC1/ADC2/ADC3 girişi olmalı.", 'local v = adc_read("PA3")'],
+    ["adc_mv(pin)", "Pindeki gerilim, milivolt (ölçülen VDDA ile ölçeklenir).", 'print(adc_mv("PA3"), "mV")'],
+    ["ADC pinleri", "Ör. <code>PA3 PA4 PA5 PA6 PB0 PB1 PC0 PF11 PF12</code> (ADC1/2) ve <code>PF3…PF10 PC2 PC3</code> (ADC3). Giriş en fazla 3.3 V.", ""]
+  ]],
+  ["H723 — DAC (analog çıkış)", true, [
+    ["dac_write(pin, değer)", "Analog çıkış: <code>0…4095</code> (0 V … VDDA). Yalnızca <code>PA4</code> (DAC1_OUT1) ve <code>PA5</code> (DAC1_OUT2).", 'dac_write("PA4", 2048)'],
+    ["dac_mv(pin, mV)", "Analog çıkışı milivolt olarak ayarlar.", 'dac_mv("PA5", 1200)']
+  ]],
+  ["H723 — PWM", true, [
+    ["pwm_start(pin, Hz, doluluk%)", "PWM başlatır (1 Hz … 10 MHz, doluluk 0…100, ondalıklı olabilir). Uygun timer'ı kendisi seçer ve numarasını döndürür. Aynı timer'ın kanalları aynı frekansı paylaşır.", 'pwm_start("PB14", 1000, 25)'],
+    ["pwm_duty(pin, doluluk%)", "Çalışan PWM'in doluluk oranını değiştirir (ör. LED parlaklığı).", 'pwm_duty("PB14", 75)'],
+    ["pwm_stop(pin)", "PWM'i durdurur ve pini bırakır.", 'pwm_stop("PB14")'],
+    ["PWM pinleri", "Bir timer kanalına bağlanabilen tüm pinler; ör. LD3 <code>PB14</code> (TIM12), LD1 <code>PB0</code> (TIM3), <code>PE9 PE11 PE13 PE14</code> (TIM1), <code>PD12…PD15</code> (TIM4), <code>PC6…PC9</code> (TIM3/TIM8).", ""]
+  ]],
+  ["H723 — I2C", true, [
+    ["i2c_open(scl, sda [, kHz])", "I2C master açar ve nesne döndürür. Hız 100 (varsayılan) ya da 400 kHz. Pinlere uygun I2C1…I2C5'i kendisi bulur. Dahili pull-up açılır (uzun hatlarda harici 4.7 kΩ önerilir).", 'local i2c = i2c_open("PB8", "PB9", 400)'],
+    ["i2c:write(adres, veri)", "Cihaza yazar. Adres 7 bit. Veri: bayt tablosu ya da metin. Başarılıysa <code>true</code>, değilse <code>nil, \"sebep\"</code>.", "i2c:write(0x3C, {0x00, 0xAF})"],
+    ["i2c:read(adres, n)", "Cihazdan n bayt okur → bayt tablosu (ya da <code>nil, \"sebep\"</code>).", "local b = i2c:read(0x48, 2)"],
+    ["i2c:write_reg(adres, reg, veri)", "8 bitlik register'a yazar.", "i2c:write_reg(0x68, 0x6B, 0)"],
+    ["i2c:read_reg(adres, reg, n)", "8 bitlik register'dan n bayt okur (tekrar başlatmalı) → bayt tablosu.", "local d = i2c:read_reg(0x68, 0x3B, 6)"],
+    ["i2c:scan()", "Veri yolundaki cihazların adreslerini döndürür (0x08…0x77).", 'for _, a in ipairs(i2c:scan()) do print(("0x%02X"):format(a)) end'],
+    ["i2c:close()", "Veri yolunu kapatır, pinleri bırakır (script bitince otomatik).", "i2c:close()"]
+  ]],
+  ["H723 — SPI", true, [
+    ["spi_open(sck, miso, mosi [, Hz [, mod]])", "SPI master açar → nesne ve gerçek hız. <code>miso</code> ya da <code>mosi</code> <code>nil</code> olabilir. Varsayılan 1 MHz, mod 0 (0…3 = CPOL/CPHA). Pinlere uygun SPI1…SPI6'yı kendisi bulur. CS pinini <code>pin_write</code> ile sen sürersin.", 'local spi = spi_open("PA5", "PA6", "PB5", 1000000, 0)'],
+    ["spi:transfer(veri)", "Gönderir ve aynı anda alır → alınan bayt tablosu.", "local rx = spi:transfer({0x9F, 0, 0, 0})"],
+    ["spi:write(veri)", "Yalnızca gönderir.", "spi:write({0x06})"],
+    ["spi:read(n)", "0xFF göndererek n bayt okur → bayt tablosu.", "local b = spi:read(4)"],
+    ["spi:close()", "Veri yolunu kapatır, pinleri bırakır.", "spi:close()"],
+    ["CS örneği", "Seçim pinini GPIO olarak sür.", 'pin_claim("PD14") pin_mode("PD14", OUTPUT) pin_write("PD14", 0) spi:write({0x06}) pin_write("PD14", 1)']
+  ]],
+  ["H723 — UART", true, [
+    ["uart_open(tx, rx [, baud])", "UART açar (8N1) → nesne. <code>tx</code> ya da <code>rx</code> <code>nil</code> olabilir. Varsayılan 115200. Pinlere uygun USART1/2/6/10 ya da UART4/5/7/8/9'u kendisi bulur (USART3 konsola ayrılmıştır). Aynı anda en fazla 3 UART.", 'local u = uart_open("PD5", "PD6", 9600)'],
+    ["u:write(veri)", "Gönderir (metin ya da bayt tablosu).", 'u:write("AT\r\n")'],
+    ["u:read([n [, ms]])", "Gelen veriyi metin olarak alır: n bayt gelene kadar en fazla ms bekler (varsayılan: beklemeden, ne varsa). Veri yoksa <code>\"\"</code>.", "local s = u:read(10, 500)"],
+    ["u:readline([ms])", "Satır sonuna (<code>\\n</code>) kadar okur, <code>\\r\\n</code> atılır; süre dolarsa <code>nil</code> (varsayılan 1000 ms).", "local satir = u:readline(2000)"],
+    ["u:available()", "Alım buffer'ında bekleyen bayt sayısı (512 bayta kadar tutulur).", "if u:available() > 0 then print(u:read()) end"],
+    ["u:close()", "UART'ı kapatır, pinleri bırakır.", "u:close()"],
+    ["Bayt ↔ metin", "<code>s:byte(1, -1)</code> metni baytlara, <code>string.char(...)</code> baytları metne çevirir.", "print(string.char(table.unpack(i2c:read(0x48, 2))))"]
   ]],
   ["H723 — Sabitler", false, [
     ["PORT_A … PORT_H", "Port numaraları (0…7).", "pin_claim(PORT_D, 0)"],
@@ -809,7 +851,8 @@ const REF = [
     ["Bellek", "Script en fazla 96 KB kullanabilir; aşılırsa script durur, sistem etkilenmez.", ""],
     ["Hatalar", "Sözdizimi hataları ▶ Çalıştır'da satır numarasıyla (ör. <code>led:5:</code>), çalışma hataları bu konsolda gösterilir.", ""],
     ["Kapalı kütüphaneler", "Güvenlik için <code>io</code>, <code>os</code>, <code>debug</code>, <code>require</code>, <code>load</code>, <code>loadfile</code>, <code>dofile</code> yoktur.", ""],
-    ["Pinler", "Yalnızca izin listesindeki pinler alınabilir; Ethernet, UART, SWD pinleri korunur. Script bitince tüm pinler eski hâline döner.", ""]
+    ["Pinler", "Kilitli pinler (config/script_pins.h) dışındaki tüm pinler kullanılabilir. Script bitince tüm çevre birimleri kapanır ve pinler eski hâline döner.", ""],
+    ["Veri biçimi", "I2C/SPI/UART'a veri bayt tablosu (<code>{0x01, 0xFF}</code>) ya da metin (<code>\"AT\\r\\n\"</code>) olarak verilir; tek çağrıda en fazla 256 bayt. I2C/SPI okumaları bayt tablosu, UART okumaları metin döndürür.", ""]
   ]]
 ];
 

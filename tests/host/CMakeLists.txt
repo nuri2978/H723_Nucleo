@@ -35,7 +35,7 @@ target_include_directories(lua_host PUBLIC ${LUA_DIR})
 target_compile_options(lua_host PRIVATE -w -Wno-error -include ${FW}/script/lua_port.h)
 target_link_libraries(lua_host PUBLIC m)
 
-add_executable(test_lua test_lua.c ${FW}/script/lua_api.c)
+add_executable(test_lua test_lua.c ${FW}/script/lua_api.c ${FW}/script/lua_periph.c ${FW}/script/pinmap.c)
 target_include_directories(test_lua PRIVATE ${FW} ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(test_lua PRIVATE SCRIPT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../script")
 target_compile_options(test_lua PRIVATE -Wno-unused-parameter)

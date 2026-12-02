@@ -91,7 +91,7 @@ cmake --build build/host && ctest --test-dir build/host --output-on-failure
 | `util` | JSON yazıcı/okuyucu, IP/MAC biçimleri, zaman dönüşümü, ağ doğrulama kuralları |
 | `crypto` | SHA-256 (FIPS), HMAC (RFC 4231), PBKDF2-HMAC-SHA256 test vektörleri |
 | `ymodem` | YMODEM alıcısı tepkisel bir gönderici simülatörüyle: bozuk blokta NAK ve yeniden gönderim, çift EOT, boyut reddi, zaman aşımı; CRC-32/CRC-16 vektörleri |
-| `lua` | Gerçek Lua çekirdeği + `lua_api.c`: örnek script'ler (`script/*.lua`), API'siz sonsuz döngünün durdurulması, satır numaralı hatalar, izin listesi reddi, bellek sınırı, kapalı dosya/bytecode yükleyicileri |
+| `lua` | Gerçek Lua çekirdeği + `lua_api.c` + `lua_periph.c`: tüm örnek script'ler (`script/*.lua`), API'siz sonsuz döngünün durdurulması, satır numaralı hatalar, kilitli pin reddi, bellek sınırı, kapalı dosya/bytecode yükleyicileri; sahte I2C/SPI/UART ile nesne metotları ve veri dönüşümleri; ST verisinden üretilen pin tablosu (PB8 → I2C1 AF4 / I2C4 AF6 vb.) |
 
 ---
 
@@ -168,7 +168,7 @@ Pin `"PB14"` biçiminde ya da `PORT_B, 14` olarak verilebilir.
 
 | Fonksiyon | Açıklama |
 |---|---|
-| `pin_claim(pin)` | Pini sahiplenir → `true` ya da `false, "sebep"` (izin listesinde değil / başka sahipte) |
+| `pin_claim(pin)` | Pini sahiplenir → `true` ya da `false, "sebep"` (kilitli pin / başka sahipte) |
 | `pin_mode(pin, mod)` | `INPUT`, `OUTPUT`, `INPUT_PULLUP`, `INPUT_PULLDOWN` |
 | `pin_write(pin, v)` | `0`/`1` ya da `false`/`true` (BSRR) |
 | `pin_toggle(pin)` | Çıkışı ters çevirir |
@@ -190,19 +190,57 @@ Güvenlik için `io`, `os`, `debug`, `package`, `load`, `loadfile`, `dofile` kap
 - Kaynak kod en fazla 16 KB, en fazla 8 script saklanır. Aynı anda tek script çalışır.
 - Script bir tamsayı döndürürse (`return -1`) konsola `bitti (dönüş -1)` yazılır; negatif değer hata olarak gösterilir.
 
-### Pin izin listesi
+### Çevre birimleri
 
-`firmware/gpio/pin_manager.h` → `SCRIPT_ALLOWED_PINS`. Aşağıdaki pinler listede
-**asla** yer almaz:
+Pinleri sen seçersin. Firmware, ST'nin resmi pin veritabanından üretilmiş
+tabloya (`firmware/script/pinmap_h723.h`) bakarak seçtiğin pinlere bağlanabilen
+çevre birimini (I2C1…5, SPI1…6, USART/UART, TIMx kanalı, ADC kanalı) ve AF
+numarasını kendisi bulur. Pinler uyumsuzsa açıklayıcı bir hata verir.
+
+| Fonksiyon | Açıklama |
+|---|---|
+| `adc_read(pin)` · `adc_mv(pin)` | 0…4095 (12 bit) · milivolt. ADC1 > ADC2 > ADC3 tercih edilir |
+| `dac_write(pin, 0..4095)` · `dac_mv(pin, mV)` | Yalnızca PA4 (OUT1) ve PA5 (OUT2) |
+| `pwm_start(pin, Hz, duty%)` → timer no | 1 Hz…10 MHz; aynı timer'ın kanalları frekansı paylaşır |
+| `pwm_duty(pin, duty%)` · `pwm_stop(pin)` | Doluluk güncelle · durdur |
+| `i2c_open(scl, sda [, kHz])` → nesne | 100 ya da 400 kHz; `:write(adr, veri)`, `:read(adr, n)`, `:write_reg(adr, reg, veri)`, `:read_reg(adr, reg, n)`, `:scan()`, `:close()` |
+| `spi_open(sck, miso, mosi [, Hz [, mod]])` → nesne, hız | `miso`/`mosi` nil olabilir; `:transfer(veri)`, `:write(veri)`, `:read(n)`, `:close()`; CS'yi `pin_write` ile sür |
+| `uart_open(tx, rx [, baud])` → nesne | 8N1, 512 baytlık kesmeli alım; `:write(veri)`, `:read([n [, ms]])`, `:readline([ms])`, `:available()`, `:close()`. USART3 konsola ayrılmıştır |
+
+Veri bayt tablosu (`{0x01, 0xFF}`) ya da metin (`"AT\r\n"`) olabilir; tek
+çağrıda en fazla 256 bayt. I2C/SPI okumaları bayt tablosu, UART okumaları metin
+döndürür. Veri yolu hataları `nil, "sebep"` döner (ör. `cihaz cevap vermedi (NACK)`).
+Script bitince tüm çevre birimleri kapatılır, PWM'ler durur ve pinler eski hâline döner.
+
+Örnekler: [`pwm_fade.lua`](script/pwm_fade.lua), [`adc_read.lua`](script/adc_read.lua),
+[`dac_ramp.lua`](script/dac_ramp.lua), [`i2c_scan.lua`](script/i2c_scan.lua),
+[`spi_loopback.lua`](script/spi_loopback.lua), [`uart_echo.lua`](script/uart_echo.lua).
+
+Pin tablosunu yeniden üretmek için:
+
+```bash
+git clone --depth 1 https://github.com/STMicroelectronics/STM32_open_pin_data.git
+python3 tools/gen_pinmap.py STM32_open_pin_data/mcu/STM32H723ZGTx.xml \
+    STM32_open_pin_data/mcu/IP/GPIO-STM32H72_gpio_v1_0_Modes.xml firmware/script/pinmap_h723.h
+```
+
+### Kilitli pinler
+
+Script'ler **kilitli olanlar dışındaki tüm pinleri** kullanabilir. Kilitli
+pinlere hiçbir şekilde erişilemez: ne GPIO olarak ne de I2C/SPI/UART/PWM/ADC/DAC
+pini olarak. Liste: [`firmware/config/script_pins.h`](firmware/config/script_pins.h).
+Bir pini kilitlemek için `PIN_LOCK(B, 5)` gibi bir satır ekle, kilidi açmak için
+satırı sil ve firmware'i yeniden derle.
+
+Varsayılan kilitler (kartın çalışması için gereklidir):
 
 | Pinler | Kullanım |
 |---|---|
 | PA1 PA2 PA7 PB13 PC1 PC4 PC5 PG11 PG13 | Ethernet RMII |
-| PD8 PD9 | ST-Link VCP |
+| PD8 PD9 | ST-Link VCP (konsol, bootloader YMODEM) |
 | PA13 PA14 PB3 | SWD/SWO |
-| PA11 PA12 | USB/DFU |
-| PC14 PC15 | LSE |
-| PH0 PH1 | HSE |
+| PH0 PH1 PC14 PC15 | HSE / LSE saat |
+| PA11 PA12 | USB |
 
 LD1 (PB0) heartbeat tarafından kullanılır. Script'in bu pini alabilmesi için
 önce terminalde `heartbeat stop` çalıştırılmalıdır.
@@ -363,7 +401,8 @@ firmware/
   api/      REST uçları
   auth/     kullanıcı DB, oturumlar, yetkiler, brute-force koruması
   gpio/     pin yöneticisi
-  script/   Lua motoru (ScriptTask), Lua API'si, script deposu, log halkası
+  script/   Lua motoru (ScriptTask), Lua API'si, çevre birimi sürücüleri (periph.c),
+            pin tablosu (pinmap_h723.h), script deposu, log halkası
   sys/      log, terminal, storage, saat (RTC+SNTP), monitor, heartbeat, fabrika ayarı
   util/     JSON yazıcı/okuyucu, SHA-256/PBKDF2, biçimlendirme, doğrulama
 bootloader/       bootloader (bl_main, bl_hw, ymodem) ve linker script'i
@@ -371,6 +410,7 @@ common/           bootloader-uygulama sözleşmesi (app_header.h), CRC32/CRC16
 script/           örnek Lua script'leri
 tools/html2c.py   index.html -> web_index.h
 tools/app_image.py  imaj imzalama (boyut + CRC32), Intel HEX üretme/birleştirme
+tools/gen_pinmap.py pin -> çevre birimi tablosu (ST STM32_open_pin_data'dan)
 tests/host/       PC birim ve entegrasyon testleri
 third_party/      git submodule'leri (sabit sürüm)
 ```
@@ -394,6 +434,7 @@ Bu ortamda kart yoktu. Aşağıdakiler ilk donanım testinde doğrulanmalı:
 - Flash silme/yazma ve FlashDB
 - RTC ve SNTP
 - Lua script'lerinin kartta çalışması ve 20 KB ScriptTask stack'inin yeterliliği
+- ADC/DAC/PWM/I2C/SPI/UART sürücüleri (gerçek cihazlarla)
 - PBKDF2 süresi
 
 **Bilinen eksikler**

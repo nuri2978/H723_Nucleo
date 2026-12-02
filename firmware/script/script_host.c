@@ -18,6 +18,7 @@
 #include "drivers/rng.h"
 #include "gpio/pin_manager.h"
 #include "script/lua_api.h"
+#include "script/periph.h"
 #include "script/script_log.h"
 #include "script/script_store.h"
 #include "sys/log.h"
@@ -165,6 +166,7 @@ static void execute_script(int32_t id, const char *name)
         log_result(r, err, ret);
     }
 
+    periph_release_all();               /* önce çevre birimleri, sonra pinler */
     if (pm_release_all(OWNER_SCRIPT, pins, sizeof pins) > 0U) {
         script_log_printf(LOG_SYSTEM, "[script] pinler serbest bırakıldı (%s)", pins);
     }

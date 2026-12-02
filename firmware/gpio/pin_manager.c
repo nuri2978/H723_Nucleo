@@ -3,6 +3,7 @@
  * @brief   Pin sahiplik tablosu ve yapılandırma saklama/geri yükleme.
  */
 #include "gpio/pin_manager.h"
+#include "script_pins.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -43,7 +44,9 @@ typedef struct {
     uint8_t pin;
 } pm_pin_t;
 
-static const pm_pin_t k_allowed[] = { SCRIPT_ALLOWED_PINS };
+#define PIN_LOCK(p, n) { (uint8_t)(#p[0] - 'A'), (n) },
+static const pm_pin_t k_locked[] = { SCRIPT_LOCKED_PINS };
+#undef PIN_LOCK
 
 static GPIO_TypeDef *const k_ports[PM_PORT_COUNT] = {
     GPIOA, GPIOB, GPIOC, GPIOD, GPIOE, GPIOF, GPIOG, GPIOH
@@ -134,15 +137,21 @@ static pm_periph_t *find_periph(uint32_t port, uint32_t pin)
     return NULL;
 }
 
-/** @brief Pin izin listesinde mi? */
+/**
+ * @brief Pin script'lere açık mı? Kilitli listede olmamalı ve LQFP144 kılıfta
+ *        bulunmalı (H portunda yalnızca PH0/PH1 var; ikisi de kilitli).
+ */
 bool pm_is_allowed(uint32_t port, uint32_t pin)
 {
-    for (size_t i = 0; i < sizeof k_allowed / sizeof k_allowed[0]; i++) {
-        if (k_allowed[i].port == port && k_allowed[i].pin == pin) {
-            return true;
+    if (!valid(port, pin) || port == 7U) {
+        return false;
+    }
+    for (size_t i = 0; i < sizeof k_locked / sizeof k_locked[0]; i++) {
+        if (k_locked[i].port == port && k_locked[i].pin == pin) {
+            return false;
         }
     }
-    return false;
+    return true;
 }
 
 /** @brief Tabloyu hazırlar. */
@@ -331,6 +340,27 @@ int pm_mode(uint32_t port, uint32_t pin, pm_owner_t owner, pm_mode_t mode)
     default:                init.Mode = GPIO_MODE_INPUT;     init.Pull = GPIO_NOPULL;  break;
     }
     HAL_GPIO_Init(k_ports[port], &init);
+    return PM_OK;
+}
+
+/** @brief Pini verilen GPIO yapılandırmasıyla kurar. */
+int pm_configure(uint32_t port, uint32_t pin, pm_owner_t owner,
+                 uint32_t mode, uint32_t pull, uint32_t speed, uint32_t af)
+{
+    GPIO_InitTypeDef g = {0};
+
+    if (!valid(port, pin)) {
+        return PM_ERR_ARG;
+    }
+    if (pm_owner(port, pin) != owner) {
+        return PM_ERR_NOT_OWNER;
+    }
+    g.Pin       = 1UL << pin;
+    g.Mode      = mode;
+    g.Pull      = pull;
+    g.Speed     = speed;
+    g.Alternate = af;
+    HAL_GPIO_Init(k_ports[port], &g);
     return PM_OK;
 }
 

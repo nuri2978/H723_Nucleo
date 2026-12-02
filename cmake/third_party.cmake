@@ -18,7 +18,8 @@ target_include_directories(mcu_common INTERFACE
 # --- STM32H7 HAL --------------------------------------------------------------
 set(HAL_MODULES
     cortex rcc rcc_ex gpio pwr pwr_ex flash flash_ex dma dma_ex mdma
-    tim tim_ex uart uart_ex eth eth_ex adc adc_ex rng rng_ex rtc rtc_ex exti)
+    tim tim_ex uart uart_ex eth eth_ex adc adc_ex rng rng_ex rtc rtc_ex exti
+    i2c i2c_ex spi spi_ex)
 set(HAL_SRCS ${TP}/stm32h7xx_hal_driver/Src/stm32h7xx_hal.c)
 foreach(m ${HAL_MODULES})
     list(APPEND HAL_SRCS ${TP}/stm32h7xx_hal_driver/Src/stm32h7xx_hal_${m}.c)

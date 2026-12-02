@@ -8,6 +8,8 @@
 #include "test_main.h"
 #include "gpio/pin_manager.h"
 #include "script/lua_api.h"
+#include "script/periph.h"
+#include "script/pinmap.h"
 #include "script/script_log.h"
 
 /* ---------------- Sahte pin yöneticisi ------------------------------------ */
@@ -37,6 +39,39 @@ int pm_read(uint32_t port, uint32_t pin, pm_owner_t o)
     return g_level[port][pin];
 }
 void pm_pin_name(uint32_t port, uint32_t pin, char out[5]) { snprintf(out, 5, "P%c%u", 'A' + port, pin); }
+
+/* ---------------- Sahte çevre birimleri ----------------------------------- */
+/* I2C: 0x48'de 4 register'lı cihaz; SPI: gönderileni +1 döndürür; UART: yazılan geri okunur */
+static uint8_t g_i2c_reg[4] = { 0x11, 0x22, 0x33, 0x44 };
+static uint8_t g_i2c_last[8];
+static size_t  g_i2c_last_n;
+static uint8_t g_uart_ring[64];
+static size_t  g_uart_n;
+static uint32_t g_pwm_duty, g_pwm_hz;
+static uint16_t g_dac;
+
+const char *periph_err_str(periph_err_t e) { return e == PERIPH_ERR_NACK ? "cihaz cevap vermedi (NACK)" : "hata"; }
+uint32_t periph_vdda_mv(void) { return 3300; }
+periph_err_t periph_adc_read(pin_ref_t p, uint16_t *raw) { if (p.port == 0 && p.pin == 3) { *raw = 2048; return PERIPH_OK; } return PERIPH_ERR_NOFUNC; }
+periph_err_t periph_dac_write(pin_ref_t p, uint16_t v) { (void)p; g_dac = v; return PERIPH_OK; }
+periph_err_t periph_pwm_start(pin_ref_t p, uint32_t hz, uint32_t d, uint8_t *t) { (void)p; g_pwm_hz = hz; g_pwm_duty = d; *t = 12; return PERIPH_OK; }
+periph_err_t periph_pwm_duty(pin_ref_t p, uint32_t d) { (void)p; g_pwm_duty = d; return PERIPH_OK; }
+periph_err_t periph_pwm_stop(pin_ref_t p) { (void)p; g_pwm_hz = 0; return PERIPH_OK; }
+periph_err_t periph_i2c_open(pin_ref_t a, pin_ref_t b, uint32_t k, uint8_t *i, uint32_t *ak) { (void)a; (void)b; *i = 1; *ak = k; return PERIPH_OK; }
+periph_err_t periph_i2c_write(uint8_t i, uint8_t a, const uint8_t *d, size_t n) { (void)i; if (a != 0x48) return PERIPH_ERR_NACK; memcpy(g_i2c_last, d, n); g_i2c_last_n = n; return PERIPH_OK; }
+periph_err_t periph_i2c_read(uint8_t i, uint8_t a, uint8_t *d, size_t n) { (void)i; if (a != 0x48) return PERIPH_ERR_NACK; memcpy(d, g_i2c_reg, n); return PERIPH_OK; }
+periph_err_t periph_i2c_read_reg(uint8_t i, uint8_t a, uint8_t r, uint8_t *d, size_t n) { (void)i; if (a != 0x48) return PERIPH_ERR_NACK; memcpy(d, g_i2c_reg + r, n); return PERIPH_OK; }
+periph_err_t periph_i2c_write_reg(uint8_t i, uint8_t a, uint8_t r, const uint8_t *d, size_t n) { (void)i; (void)a; memcpy(g_i2c_reg + r, d, n); return PERIPH_OK; }
+bool periph_i2c_probe(uint8_t i, uint8_t a) { (void)i; return a == 0x48 || a == 0x68; }
+void periph_i2c_close(uint8_t i) { (void)i; }
+periph_err_t periph_spi_open(pin_ref_t a, pin_ref_t b, pin_ref_t c, uint32_t hz, uint8_t m, uint8_t *i, uint32_t *ah) { (void)a; (void)b; (void)c; (void)m; *i = 1; *ah = hz; return PERIPH_OK; }
+periph_err_t periph_spi_transfer(uint8_t i, const uint8_t *tx, uint8_t *rx, size_t n) { (void)i; for (size_t k = 0; k < n; k++) if (rx) rx[k] = (uint8_t)((tx ? tx[k] : 0xFF) + 1); return PERIPH_OK; }
+void periph_spi_close(uint8_t i) { (void)i; }
+periph_err_t periph_uart_open(pin_ref_t a, pin_ref_t b, uint32_t baud, uint8_t *i) { (void)a; (void)b; (void)baud; *i = 2; g_uart_n = 0; return PERIPH_OK; }
+periph_err_t periph_uart_write(uint8_t i, const uint8_t *d, size_t n) { (void)i; if (n > sizeof g_uart_ring - g_uart_n) n = sizeof g_uart_ring - g_uart_n; memcpy(g_uart_ring + g_uart_n, d, n); g_uart_n += n; return PERIPH_OK; }
+size_t periph_uart_read(uint8_t i, uint8_t *d, size_t max) { (void)i; size_t n = g_uart_n < max ? g_uart_n : max; memcpy(d, g_uart_ring, n); memmove(g_uart_ring, g_uart_ring + n, g_uart_n - n); g_uart_n -= n; return n; }
+size_t periph_uart_available(uint8_t i) { (void)i; return g_uart_n; }
+void periph_uart_close(uint8_t i) { (void)i; }
 
 /* ---------------- Sahte log ve platform kancaları ------------------------- */
 static char g_log[16][SCRIPT_LOG_TEXT_MAX];
@@ -155,6 +190,71 @@ int main(void)
     /* Güvenlik: dosya/bytecode yükleyiciler kapalı */
     reset_state(-1);
     CHECK(run_src("assert(load == nil and dofile == nil and io == nil and os == nil)", err, sizeof err, 96 * 1024) == LUA_RUN_OK);
+
+    /* Örnek çevre birimi script'leri (sahte donanımla) */
+    static const char *const examples[][2] = {
+        { "pwm_fade.lua", "S" }, { "adc_read.lua", "S" }, { "dac_ramp.lua", "S" },
+        { "i2c_scan.lua", "0" }, { "spi_loopback.lua", "1" }, { "uart_echo.lua", "S" },
+    };
+    for (size_t i = 0; i < sizeof examples / sizeof examples[0]; i++) {
+        char path[160];
+        lua_run_result_t r;
+        snprintf(path, sizeof path, SCRIPT_DIR "/%s", examples[i][0]);
+        reset_state(300);
+        r = run_file(path, err, sizeof err);
+        /* "S": durdurulana kadar çalışmalı; "0"/"1": kendiliğinden bitmeli
+           (spi_loopback sahte SPI'da +1 döndürdüğü için -1 ile biter = OK) */
+        if (examples[i][1][0] == 'S') {
+            CHECK(r == LUA_RUN_STOPPED);
+        } else {
+            CHECK(r == LUA_RUN_OK);
+        }
+        if (r == LUA_RUN_ERROR || r == LUA_RUN_SYNTAX) {
+            printf("  %s: %s\n", examples[i][0], err);
+        }
+    }
+
+    /* Çevre birimi bağlamaları */
+    reset_state(-1);
+    CHECK(run_src(
+        "assert(adc_read('PA3') == 2048 and adc_mv('PA3') == 1650)\n"
+        "dac_mv('PA4', 1650)\n"
+        "assert(pwm_start('PB14', 1000, 25.5) == 12) pwm_duty('PB14', 50)\n"
+        "local i2c = i2c_open('PB8', 'PB9', 400)\n"
+        "local s = i2c:scan() assert(#s == 2 and s[1] == 0x48 and s[2] == 0x68)\n"
+        "assert(i2c:write(0x48, {0x01, 0x60}))\n"
+        "local r = i2c:read_reg(0x48, 1, 2) assert(r[1] == 0x22 and r[2] == 0x33)\n"
+        "local ok, why = i2c:read(0x50, 1) assert(ok == nil and why:find('NACK'))\n"
+        "local spi, hz = spi_open('PA5', 'PA6', 'PB5', 2000000, 3) assert(hz == 2000000)\n"
+        "local rx = spi:transfer('\\x01\\x02') assert(rx[1] == 2 and rx[2] == 3)\n"
+        "assert(#spi:read(4) == 4)\n"
+        "local u = uart_open('PD5', 'PD6', 9600)\n"
+        "u:write('merhaba\\r\\nkalan') assert(u:readline(10) == 'merhaba')\n"
+        "assert(u:available() == 5 and u:read() == 'kalan')\n"
+        "i2c:close() local ok2, e2 = pcall(i2c.write, i2c, 0x48, 1) assert(not ok2 and e2:find('kapalı'))\n"
+        "return 0", err, sizeof err, 96 * 1024) == LUA_RUN_OK);
+    if (err[0]) printf("  hata: %s\n", err);
+    CHECK(g_dac == 2047 && g_pwm_hz == 1000 && g_pwm_duty == 500);
+    CHECK(g_i2c_last_n == 2 && g_i2c_last[1] == 0x60);
+
+    /* Hatalı argümanlar açıklayıcı hata verir */
+    reset_state(-1);
+    CHECK(run_src("adc_read('PB15')", err, sizeof err, 96 * 1024) == LUA_RUN_ERROR);
+    CHECK(strstr(err, "adc_read: hata") != NULL);
+    CHECK(run_src("pwm_start('PB14', 1000, 150)", err, sizeof err, 96 * 1024) == LUA_RUN_ERROR);
+    CHECK(strstr(err, "doluluk") != NULL);
+    CHECK(run_src("i2c_open('PB8', 'PB9'):write(0x48, {300})", err, sizeof err, 96 * 1024) == LUA_RUN_ERROR);
+    CHECK(strstr(err, "0..255") != NULL);
+
+    /* Pin tablosu (ST verisinden üretilmiş) */
+    const pinmap_entry_t *e;
+    e = pinmap_find(1, 8, PF_I2C_SCL, 1); CHECK(e && e->af == 4);           /* PB8 I2C1_SCL AF4 */
+    e = pinmap_find(1, 8, PF_I2C_SCL, 4); CHECK(e && e->af == 6);           /* PB8 I2C4_SCL AF6 */
+    e = pinmap_find(1, 14, PF_PWM, 0);    CHECK(e && e->inst == 12 && e->ch == 1 && e->af == 2);
+    e = pinmap_find(0, 5, PF_DAC, 0);     CHECK(e && e->ch == 2);           /* PA5 DAC1_OUT2 */
+    e = pinmap_find(3, 5, PF_UART_TX, 0); CHECK(e && e->inst == 2 && e->af == 7);
+    e = pinmap_find(0, 3, PF_ADC, 1);     CHECK(e && e->ch == 15);          /* PA3 ADC1_INP15 */
+    CHECK(pinmap_find(3, 8, PF_UART_TX, 3) == NULL);                        /* USART3 (konsol) hariç */
 
     return TEST_RESULT();
 }

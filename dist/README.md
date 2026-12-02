@@ -1,4 +1,4 @@
-# Hazır derlenmiş dosyalar (Lua script motoru)
+# Hazır derlenmiş dosyalar (Lua + ADC/DAC/PWM/I2C/SPI/UART)
 
 | Dosya | Ne için |
 |---|---|

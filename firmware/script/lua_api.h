@@ -16,6 +16,7 @@
  *   millis()               -> açılıştan beri ms
  *   print(...)                web konsoluna yazar
  * Sabitler: PORT_A..PORT_H, INPUT, OUTPUT, INPUT_PULLUP, INPUT_PULLDOWN
+ * Çevre birimleri (ADC/DAC/PWM/I2C/SPI/UART): bkz. lua_periph.c
  */
 #ifndef LUA_API_H
 #define LUA_API_H

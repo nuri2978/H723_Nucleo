@@ -1,9 +1,10 @@
 /**
  * @file    pin_manager.h
- * @brief   GPIO sahiplik yöneticisi: derleme zamanı izin listesi + çalışma anı sahiplik tablosu.
+ * @brief   GPIO sahiplik yöneticisi: derleme zamanı kilitli pin listesi + çalışma anı sahiplik tablosu.
  *
- * - Yalnızca SCRIPT_ALLOWED_PINS listesindeki pinler script'lere verilebilir.
- *   Ethernet RMII, ST-Link VCP, SWD ve bootloader pinleri listede ASLA yer almaz.
+ * - Script'ler tüm pinleri kullanabilir; yalnızca firmware/config/script_pins.h
+ *   dosyasındaki SCRIPT_LOCKED_PINS listesi kilitlidir (Ethernet RMII, ST-Link
+ *   VCP, SWD, saat ve USB pinleri varsayılan olarak kilitli).
  * - Bir pin sahiplenildiğinde mevcut yapılandırması (GPIO_InitTypeDef + AF +
  *   çıkış seviyesi) saklanır; bırakıldığında aynen geri yüklenir.
  * - Pin bir periferde kayıtlıysa sahiplenmeden önce periferin deinit
@@ -39,29 +40,11 @@ typedef enum {
 /** @brief Hata kodları. */
 #define PM_OK             0
 #define PM_ERR_ARG       (-1)   /* geçersiz port/pin/mod */
-#define PM_ERR_DENIED    (-2)   /* izin listesinde değil */
+#define PM_ERR_DENIED    (-2)   /* kilitli pin */
 #define PM_ERR_BUSY      (-3)   /* başka bir sahipte */
 #define PM_ERR_NOT_OWNER (-4)   /* çağıran sahip değil */
 
-/* ---------------------------------------------------------------------------
- * Script'lere açık pinler: { port, pin }  (port: 0=A ... 7=H)
- *   LD1 PB0 (heartbeat bırakılınca), LD2 PE1, LD3 PB14, B1 PC13,
- *   Zio/Arduino başlıklarındaki serbest GPIO'lar.
- * Hariç: PA1 PA2 PA7 PB13 PC1 PC4 PC5 PG11 PG13 (RMII), PD8 PD9 (VCP),
- *        PA13 PA14 PB3 (SWD/SWO), PA11 PA12 (USB/DFU), PC14 PC15 (LSE), PH0 PH1 (HSE).
- * ------------------------------------------------------------------------- */
-#ifndef SCRIPT_ALLOWED_PINS
-#define SCRIPT_ALLOWED_PINS                                                    \
-    { 1, 0 },  { 4, 1 },  { 1, 14 }, { 2, 13 },                               \
-    { 0, 3 },  { 0, 5 },  { 0, 6 },  { 1, 1 },  { 1, 2 },  { 1, 8 },  { 1, 9 },\
-    { 2, 0 },  { 2, 2 },  { 2, 3 },  { 2, 6 },  { 2, 7 },  { 2, 8 },  { 2, 9 },\
-    { 3, 0 },  { 3, 1 },  { 3, 2 },  { 3, 3 },  { 3, 4 },  { 3, 5 },  { 3, 6 },\
-    { 3, 7 },  { 3, 14 }, { 3, 15 },                                           \
-    { 4, 2 },  { 4, 7 },  { 4, 8 },  { 4, 9 },  { 4, 10 }, { 4, 11 }, { 4, 12 },\
-    { 4, 13 }, { 4, 14 }, { 4, 15 },                                           \
-    { 5, 12 }, { 5, 13 }, { 5, 14 }, { 5, 15 },                                \
-    { 6, 0 },  { 6, 1 },  { 6, 9 },  { 6, 14 }
-#endif
+/* Kilitli pinler (script'ler asla kullanamaz): firmware/config/script_pins.h */
 
 /** @brief Periferin tekrar başlatma/kapatma kancası. */
 typedef void (*pm_periph_fn)(void);
@@ -69,7 +52,7 @@ typedef void (*pm_periph_fn)(void);
 /** @brief Tabloyu sıfırlar. Açılışta bir kez. */
 void pm_init(void);
 
-/** @brief Pin derleme zamanı izin listesinde mi? */
+/** @brief Pin script'lere açık mı (kilitli değil ve kılıfta mevcut)? */
 bool pm_is_allowed(uint32_t port, uint32_t pin);
 
 /** @brief Pinin şu anki sahibi. */
@@ -113,6 +96,14 @@ int pm_write(uint32_t port, uint32_t pin, pm_owner_t owner, bool level);
 
 /** @brief Sahip olunan çıkış pinini ters çevirir (ODR'ye göre, BSRR ile). */
 int pm_toggle(uint32_t port, uint32_t pin, pm_owner_t owner);
+
+/**
+ * @brief Sahip olunan pini HAL GPIO değerleriyle kurar (alternatif fonksiyon, analog vb.).
+ * @param mode  GPIO_MODE_xxx   @param pull GPIO_NOPULL/PULLUP/PULLDOWN
+ * @param speed GPIO_SPEED_xxx  @param af   GPIO_AFx_xxx (AF değilse 0)
+ */
+int pm_configure(uint32_t port, uint32_t pin, pm_owner_t owner,
+                 uint32_t mode, uint32_t pull, uint32_t speed, uint32_t af);
 
 /** @brief Sahip olunan pini okur (IDR). <0 hata. */
 int pm_read(uint32_t port, uint32_t pin, pm_owner_t owner);
