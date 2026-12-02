@@ -35,15 +35,15 @@ void rng_init(void)
     rng_restart();
 }
 
+static volatile uint32_t s_calls;      /* teşhis: çağrı sayısı */
+static volatile uint32_t s_restarts;   /* teşhis: hata sonrası yeniden başlatma */
+
 /**
  * @brief Bir sonraki 32 bitlik rastgele değeri okur.
  *        Kritik bölge yalnızca tek bir register okumasını kapsar; veri hazır
  *        değilse kesmeler açıkken tekrar denenir (sistem asla RNG'de donmaz).
  *        Sıfır ve ardışık aynı değer (takılı kalma) kabul edilmez.
  */
-static volatile uint32_t s_calls;
-static volatile uint32_t s_restarts;
-
 uint32_t rng_u32(void)
 {
     static uint32_t last;
