@@ -210,7 +210,10 @@ void script_engine_init(void)
 {
     s_lock = xSemaphoreCreateMutex();
     s_st.id = -1;
-    xTaskCreate(script_task, "ScriptTask", SCRIPT_TASK_STACK, NULL, SCRIPT_TASK_PRIO, &s_task);
+    if (xTaskCreate(script_task, "ScriptTask", SCRIPT_TASK_STACK, NULL, SCRIPT_TASK_PRIO, &s_task) != pdPASS) {
+        s_task = NULL;
+        log_printf("script: HATA, ScriptTask oluşturulamadı (heap %u B boş)", (unsigned)xPortGetFreeHeapSize());
+    }
 }
 
 /** @brief Çalışan script bitene kadar (en fazla timeout) bekler. */
@@ -247,6 +250,9 @@ app_err_t script_engine_run(int32_t id)
     static char err_copy[ERR_MSG_MAX + 32];
     script_meta_t meta;
 
+    if (s_task == NULL) {
+        return APP_ERR(500, "ScriptTask oluşturulamadı (bellek)");
+    }
     if (!script_store_get(id, &meta)) {
         return APP_ERR(404, "Script bulunamadı");
     }

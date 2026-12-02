@@ -85,6 +85,7 @@ target_compile_options(h723_fw PRIVATE
 target_link_libraries(h723_fw PRIVATE stm32_hal freertos lwip lan8742 flashdb jsmn lua)
 
 target_link_options(h723_fw PRIVATE
+    -u _printf_float                     # Lua: print(3.14), string.format("%.1f")
     -T${CMAKE_BINARY_DIR}/h723_app.ld
     -Wl,-Map=${CMAKE_BINARY_DIR}/h723_fw.map,--cref)
 set_target_properties(h723_fw PROPERTIES LINK_DEPENDS ${CMAKE_BINARY_DIR}/h723_app.ld)

@@ -1,33 +1,19 @@
 /**
  * @file    fault_handlers.c
- * @brief   Cortex-M7 çekirdek istisna işleyicileri.
- *
- * Hata durumunda LD3 (kırmızı) yakılır ve sistem durdurulur; IWDG eklendiğinde
- * buradan reset'e gidilecektir.
+ * @brief   Kalan Cortex-M7 istisna işleyicileri. HardFault/MemManage/BusFault/
+ *          UsageFault core/crash.c'dedir (raporlar ve yeniden başlatır).
  */
-#include "board.h"
+#include <stddef.h>
 
-/**
- * @brief Kurtarılamaz hata: kesmeleri kapatır, kırmızı LED'i yakar ve bekler.
- */
-static void fault_halt(void)
-{
-    __disable_irq();
-    LED3_PORT->BSRR = LED3_PIN;
-    for (;;) {
-        __NOP();
-    }
-}
+#include "core/crash.h"
 
 /** @brief NMI istisnası. */
-void NMI_Handler(void)        { fault_halt(); }
-/** @brief Hard fault istisnası. */
-void HardFault_Handler(void)  { fault_halt(); }
-/** @brief MPU ihlali istisnası. */
-void MemManage_Handler(void)  { fault_halt(); }
-/** @brief Bus hatası istisnası. */
-void BusFault_Handler(void)   { fault_halt(); }
-/** @brief Tanımsız komut / hizalama hatası istisnası. */
-void UsageFault_Handler(void) { fault_halt(); }
+void NMI_Handler(void)
+{
+    crash_fatal(CRASH_HARDFAULT, NULL, "NMI", 0);
+}
+
 /** @brief Debug monitor istisnası (kullanılmıyor). */
-void DebugMon_Handler(void)   { }
+void DebugMon_Handler(void)
+{
+}

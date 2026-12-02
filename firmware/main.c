@@ -11,6 +11,7 @@
 #include "board.h"
 #include "auth/session.h"
 #include "auth/user_db.h"
+#include "core/crash.h"
 #include "core/mpu_cache.h"
 #include "core/system_clock.h"
 #include "gpio/pin_manager.h"
@@ -97,7 +98,11 @@ static void app_init_task(void *arg)
     console_start_task();
 
     userdb_benchmark();
-    script_engine_autorun();
+    if (crash_previous() != NULL) {
+        log_printf("script: önceki açılış hatayla bittiği için autorun atlandı");
+    } else {
+        script_engine_autorun();
+    }
     log_printf("init: hazır");
     vTaskDelete(NULL);
 }
@@ -116,6 +121,9 @@ int main(void)
     board_gpio_init();
     log_init();
     reset_cause_capture();
+    if (crash_report_boot()) {
+        reset_cause_override(crash_previous());
+    }
     rng_init();
     clock_init();
     s_factory_reset = factory_reset_requested();

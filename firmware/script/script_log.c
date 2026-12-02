@@ -28,10 +28,12 @@ static size_t utf8_cut(const char *s, size_t len, size_t max)
 {
     size_t n = len < max ? len : max;
 
+    const size_t limit = n;
+
     while (n > 0U && n < len && ((unsigned char)s[n] & 0xC0U) == 0x80U) {
         n--;                            /* devam baytının ortasından bölme */
     }
-    return n;
+    return (n > 0U) ? n : limit;        /* geçersiz UTF-8: yine de ilerle */
 }
 
 /**

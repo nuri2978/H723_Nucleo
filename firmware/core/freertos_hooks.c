@@ -7,6 +7,7 @@
 #include "stm32h7xx_hal.h"
 #include "board.h"
 #include "sys/log.h"
+#include "core/crash.h"
 
 /* FreeRTOS heap'i DTCM'de: task stack'leri tek çevrimde erişilir. */
 uint8_t ucHeap[configTOTAL_HEAP_SIZE] __attribute__((section(".dtcm_bss"), aligned(8)));
@@ -35,13 +36,14 @@ uint32_t runtime_stats_now(void)
  */
 void app_assert_failed(const char *file, int line)
 {
-    taskDISABLE_INTERRUPTS();
-    LED3_PORT->BSRR = LED3_PIN;
-    (void)file;
-    (void)line;
-    for (;;) {
-        __NOP();
+    const char *base = file;
+
+    for (const char *p = file; p != NULL && *p != '\0'; p++) {
+        if (*p == '/') {
+            base = p + 1;               /* yalnızca dosya adı */
+        }
     }
+    crash_fatal(CRASH_ASSERT, NULL, base, line);
 }
 
 /**
@@ -50,7 +52,7 @@ void app_assert_failed(const char *file, int line)
 void vApplicationStackOverflowHook(TaskHandle_t task, char *name)
 {
     (void)task;
-    app_assert_failed(name, 0);
+    crash_fatal(CRASH_STACK_OVERFLOW, NULL, name, 0);
 }
 
 /**

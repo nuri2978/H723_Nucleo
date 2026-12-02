@@ -11,4 +11,7 @@ void reset_cause_capture(void);
 /** @brief Okunabilir reset sebebi (ör. "Power-on", "Yazılım", "IWDG"). */
 const char *reset_cause_str(void);
 
+/** @brief Reset sebebini açıklamayla değiştirir (ör. önceki açılıştaki hata türü). */
+void reset_cause_override(const char *cause);
+
 #endif /* RESET_CAUSE_H */

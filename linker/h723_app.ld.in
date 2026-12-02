@@ -152,6 +152,8 @@ SECTIONS
   .boot_flag (NOLOAD) :
   {
     . = . + 16;
+    . = ALIGN(16);
+    *(.crash_rec)            /* hata kaydı (core/crash.c), reset'te korunur */
   } >SRAM4
 
   .ARM.attributes 0 : { *(.ARM.attributes) }

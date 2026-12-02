@@ -4,6 +4,8 @@
  *          kontrol sırası önemlidir.
  */
 #include "drivers/reset_cause.h"
+#include <stdio.h>
+
 #include "stm32h7xx_hal.h"
 #include "app_header.h"
 
@@ -39,4 +41,15 @@ void reset_cause_capture(void)
 const char *reset_cause_str(void)
 {
     return s_cause;
+}
+
+/**
+ * @brief Reset sebebini "Hata: <tür>" olarak değiştirir.
+ */
+void reset_cause_override(const char *cause)
+{
+    static char buf[40];
+
+    snprintf(buf, sizeof buf, "Hata: %s", cause);
+    s_cause = buf;
 }
