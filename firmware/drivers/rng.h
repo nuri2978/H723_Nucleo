@@ -21,7 +21,7 @@ void rng_fill(void *buf, size_t len);
 typedef struct {
     uint32_t calls;         /* rng_u32 çağrı sayısı */
     uint32_t recoveries;    /* seed hatası kurtarma sayısı */
-    uint32_t resets;        /* RNG tam sıfırlama sayısı */
+    uint32_t resets;        /* kurtarmanın zaman aşımına uğradığı sayı */
     uint32_t fallbacks;     /* RNG kullanılamadığı için yedek üreteçle verilen değer */
     uint32_t sr;            /* RNG_SR anlık değeri */
 } rng_stats_t;

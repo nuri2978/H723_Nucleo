@@ -546,7 +546,7 @@ static void tcpip_thread_log(void)
     rng_stats_t r;
     rng_stats(&r);
     log_printf("eth: tcpip_thread %s PC %08lX LR %08lX stack boş %lu B | RNG çağrı %lu kurtarma %lu "
-               "sıfırlama %lu yedek %lu SR %02lX",
+               "başarısız %lu yedek %lu SR %02lX",
                states[st <= eDeleted ? st : 5], (unsigned long)pc, (unsigned long)lr,
                (unsigned long)(uxTaskGetStackHighWaterMark(t) * sizeof(StackType_t)),
                (unsigned long)r.calls, (unsigned long)r.recoveries, (unsigned long)r.resets,

@@ -1,17 +1,19 @@
 /**
  * @file    rng.c
- * @brief   RNG sürücüsü (HSI48 kaynaklı), RM0468'e uygun hata kurtarmalı.
+ * @brief   RNG sürücüsü (HSI48 kaynaklı, H72x/73x koşullandırmalı RNG).
  *
- * Seed hatası (SECS) kurtarma prosedürü:
- *   1. SEIS bayrağını temizle
- *   2. RNG_DR'den 12 kelime okuyup at (iç boru hattını boşalt)
- *   3. SECS hâlâ set ise RNG'yi BİR KEZ kapatıp aç ve toparlanmasını bekle
+ * H723'ün RNG'si CONDRST/CONFIG alanlarına sahip sürümdür; ST HAL ile aynı
+ * diziler kullanılır:
+ *   Başlatma : RNGEN=0, CONDRST=1 (yapılandırma varsayılanda bırakılır),
+ *              CONDRST=0, CONDRST'nin donanımca temizlenmesini bekle, RNGEN=1
+ *   Seed hatası (SECS): CONDRST=1 -> 0 ile koşullandırmayı sıfırla, CONDRST
+ *              temizlenene kadar bekle, SEIS'i temizle, SECS'in kalkmasını bekle
  *
- * Önceki sürüm SECS'i görünce RNG'yi sıkı bir döngüde sürekli yeniden
- * başlatıyordu; RNG hiç toparlanamıyor ve çağıran task (tcpip_thread) sonsuza
- * kadar takılıyordu. Artık yeniden başlatmalar arasında bekleme süresi var ve
- * RNG hiçbir şekilde toparlanmazsa sistem kilitlenmez (yedek üretece geçilir,
- * durum loglanır).
+ * Önceki sürüm (a) başlatmada CR'ye doğrudan yazarak yapılandırmayı bozuyor,
+ * (b) seed hatasında yalnızca RNGEN'i kapatıp açıyordu; bu, koşullandırmayı
+ * sıfırlamadığı için RNG kalıcı olarak seed hatasında kalıyordu.
+ * RNG yine de veri üretemezse sistem kilitlenmez: yedek üreteç kullanılır ve
+ * durum loglanır.
  */
 #include "drivers/rng.h"
 
@@ -25,32 +27,42 @@
 #include "sys/log.h"
 #include "util/sha256.h"
 
-#define RNG_FLUSH_WORDS        12U      /* RM0468: seed hatası sonrası atılacak kelime */
-#define RNG_RESET_INTERVAL_MS  2U       /* iki tam sıfırlama arasındaki en kısa süre */
+#define RNG_SPIN_LIMIT         100000U  /* CONDRST/SECS beklemesi için döngü sınırı */
 #define RNG_FALLBACK_AFTER_MS  50U      /* bu süre veri gelmezse yedek üreteç */
 
 static volatile uint32_t s_calls;       /* teşhis: çağrı sayısı */
 static volatile uint32_t s_recoveries;  /* teşhis: seed hatası kurtarma sayısı */
-static volatile uint32_t s_resets;      /* teşhis: tam sıfırlama sayısı */
+static volatile uint32_t s_resets;      /* teşhis: kurtarmanın zaman aşımına uğradığı sayı */
 static volatile uint32_t s_fallbacks;   /* teşhis: yedek üreteçle üretilen değer */
 static uint32_t          s_last;
-static uint32_t          s_last_reset_tick;
 
 /**
- * @brief RNG'yi kapatıp açar (yalnızca kurtarma başarısız olursa çağrılır).
+ * @brief Bitin temizlenmesini sınırlı sayıda döngüyle bekler.
+ * @return Bit temizlendiyse true
  */
-static void rng_reset(void)
+static bool wait_clear(volatile uint32_t *reg, uint32_t mask)
 {
-    RNG->CR &= ~RNG_CR_RNGEN;
-    __DSB();
-    RNG->SR = ~(RNG_SR_SEIS | RNG_SR_CEIS);
-    RNG->CR |= RNG_CR_RNGEN;
-    s_last_reset_tick = HAL_GetTick();
-    s_resets++;
+    for (uint32_t i = 0; i < RNG_SPIN_LIMIT; i++) {
+        if ((*reg & mask) == 0U) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
- * @brief RNG saatini (HSI48) seçer ve periferi açar.
+ * @brief Koşullandırma bloğunu sıfırlar (CONDRST 1 -> 0) ve bitmesini bekler.
+ *        Yapılandırma alanları (CONFIG1/2/3, CLKDIV, NISTC) korunur.
+ */
+static bool rng_condition_reset(void)
+{
+    RNG->CR |= RNG_CR_CONDRST;
+    RNG->CR &= ~RNG_CR_CONDRST;
+    return wait_clear(&RNG->CR, RNG_CR_CONDRST);
+}
+
+/**
+ * @brief RNG saatini (HSI48) seçer, koşullandırmayı sıfırlar ve periferi açar.
  */
 void rng_init(void)
 {
@@ -60,13 +72,17 @@ void rng_init(void)
     pclk.RngClockSelection    = RCC_RNGCLKSOURCE_HSI48;
     HAL_RCCEx_PeriphCLKConfig(&pclk);
     __HAL_RCC_RNG_CLK_ENABLE();
-    RNG->CR = RNG_CR_RNGEN;             /* CED=0: saat hatası algılama açık */
-    s_last_reset_tick = HAL_GetTick();
+
+    RNG->CR &= ~RNG_CR_RNGEN;
+    RNG->CR = (RNG->CR & ~RNG_CR_CED) | RNG_CR_CONDRST;    /* CED=0: saat hatası algılama açık */
+    RNG->CR &= ~RNG_CR_CONDRST;
+    (void)wait_clear(&RNG->CR, RNG_CR_CONDRST);
+    RNG->CR |= RNG_CR_RNGEN;
 }
 
 /**
- * @brief Seed ya da saat hatasını RM0468 prosedürüyle ele alır.
- *        Kritik bölge içinde çağrılır; kısa sürer (en fazla 12 okuma).
+ * @brief Seed ya da saat hatasını ST'nin önerdiği diziyle ele alır.
+ *        Kritik bölge içinde çağrılır; bekleme döngüleri sınırlıdır.
  * @param sr RNG_SR'nin okunan değeri
  */
 static void rng_handle_error(uint32_t sr)
@@ -74,17 +90,20 @@ static void rng_handle_error(uint32_t sr)
     if ((sr & RNG_SR_CEIS) != 0U) {
         RNG->SR = ~RNG_SR_CEIS;         /* saat hatası: saat düzelince kendiliğinden geçer */
     }
-    if ((sr & (RNG_SR_SEIS | RNG_SR_SECS)) == 0U) {
+    if ((sr & RNG_SR_SECS) == 0U) {
+        if ((sr & RNG_SR_SEIS) != 0U) {
+            RNG->SR = ~RNG_SR_SEIS;     /* geçmiş, kendiliğinden düzelmiş hata */
+        }
+        return;
+    }
+    s_recoveries++;
+    if (!rng_condition_reset()) {
+        s_resets++;
         return;
     }
     RNG->SR = ~RNG_SR_SEIS;
-    for (uint32_t i = 0; i < RNG_FLUSH_WORDS; i++) {
-        (void)RNG->DR;
-    }
-    s_recoveries++;
-    if ((RNG->SR & RNG_SR_SECS) != 0U &&
-        (HAL_GetTick() - s_last_reset_tick) >= RNG_RESET_INTERVAL_MS) {
-        rng_reset();
+    if (!wait_clear(&RNG->SR, RNG_SR_SECS)) {
+        s_resets++;
     }
 }
 
