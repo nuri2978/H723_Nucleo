@@ -93,10 +93,16 @@ tr:last-child td{border-bottom:none}
 .ed textarea{border:none;border-radius:0;resize:none;font:12px/1.5 var(--mono);padding:10px;white-space:pre;overflow:auto;height:100%;tab-size:4}
 .con{background:#07090b;border:1px solid var(--line);border-radius:8px;height:150px;overflow:auto;padding:8px 10px;font:12px/1.5 var(--mono);white-space:pre-wrap}
 .con .e{color:var(--err)}.con .s{color:var(--mut)}
-.apihelp{font-size:12px;color:var(--mut);margin-top:8px}
-.apihelp summary{cursor:pointer;color:var(--acc)}
-.apihelp code{font:12px var(--mono);color:var(--text)}
-.apihelp table{margin-top:6px}.apihelp td{padding:3px 8px;white-space:normal}
+.ref{margin-top:14px}
+.ref .row{margin-bottom:8px}
+.ref details{border:1px solid var(--line);border-radius:8px;margin-bottom:6px;background:#0c0f13}
+.ref summary{cursor:pointer;padding:8px 10px;font-weight:600;font-size:13px}
+.ref summary .mut{font-weight:400}
+.ref table{font-size:12px}
+.ref td{white-space:normal;vertical-align:top;padding:6px 10px}
+.ref td:first-child{font-family:var(--mono);color:var(--acc);white-space:nowrap}
+.ref td code{font-family:var(--mono);color:var(--text);background:var(--panel2);padding:1px 4px;border-radius:4px}
+@media (max-width:760px){.ref td:first-child{white-space:normal}}
 .cb{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--text);margin:10px 0 0}
 .cb input{width:auto}
 
@@ -212,19 +218,6 @@ input.bad{border-color:var(--err)}
           <label>Lua kodu (kartta doğrudan çalışır — ▶ Çalıştır önce kaydeder)</label>
           <div class="ed"><div class="gut" id="gut">1</div><textarea id="sSrc" spellcheck="false"></textarea></div>
 
-          <details class="apihelp">
-            <summary>Kullanılabilir fonksiyonlar</summary>
-            <table>
-              <tr><td><code>pin_claim("PB14")</code></td><td>Pini sahiplenir → <code>true</code> ya da <code>false, "sebep"</code></td></tr>
-              <tr><td><code>pin_mode(pin, OUTPUT)</code></td><td><code>INPUT</code>, <code>OUTPUT</code>, <code>INPUT_PULLUP</code>, <code>INPUT_PULLDOWN</code></td></tr>
-              <tr><td><code>pin_write(pin, 1)</code> · <code>pin_toggle(pin)</code></td><td>Çıkışa yaz / ters çevir</td></tr>
-              <tr><td><code>pin_read(pin)</code></td><td>0 ya da 1</td></tr>
-              <tr><td><code>pin_release(pin)</code></td><td>Pini bırakır (script bitince hepsi otomatik bırakılır)</td></tr>
-              <tr><td><code>delay_ms(500)</code> · <code>millis()</code></td><td>Bekle / açılıştan beri ms</td></tr>
-              <tr><td><code>print(...)</code></td><td>Aşağıdaki konsola yazar</td></tr>
-            </table>
-            <div style="margin-top:6px">Pin: <code>"PB14"</code> ya da <code>PORT_B, 14</code>. LED'ler: LD1 <code>PB0</code> (önce terminalde <code>heartbeat stop</code>), LD2 <code>PE1</code>, LD3 <code>PB14</code>; buton B1 <code>PC13</code>.</div>
-          </details>
           <label class="cb"><input type="checkbox" id="sAuto"> Açılışta otomatik çalıştır (autorun)</label>
 
           <div class="row" style="margin-top:14px">
@@ -238,6 +231,12 @@ input.bad{border-color:var(--err)}
 
           <div class="row" style="margin:14px 0 6px"><h3 style="margin:0">Konsol</h3><div class="sp"></div><button id="clrCon" style="padding:3px 10px;font-size:12px">Temizle</button></div>
           <div class="con" id="con"></div>
+
+          <div class="ref">
+            <div class="row"><h3 style="margin:0">Komut referansı</h3><div class="sp"></div>
+              <input id="refQ" placeholder="Ara (ör. pin, string, sqrt)" style="max-width:260px;padding:5px 10px"></div>
+            <div id="refBody"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -693,6 +692,139 @@ async function pollScript(){
     }
   } catch {}
 }
+
+/* ===================== SCRIPT KOMUT REFERANSI ===================== */
+/* [komut, açıklama, örnek] — kartta gerçekte mevcut olan fonksiyonların tamamı */
+const REF = [
+  ["H723 — Pinler", true, [
+    ["pin_claim(pin)", "Pini script için sahiplenir. Başarılıysa <code>true</code>, değilse <code>false, \"sebep\"</code> döner (izin listesinde değil / başka sahipte, ör. heartbeat).", 'assert(pin_claim("PB14"))'],
+    ["pin_mode(pin, mod)", "Pin modunu ayarlar: <code>INPUT</code>, <code>OUTPUT</code>, <code>INPUT_PULLUP</code>, <code>INPUT_PULLDOWN</code>.", 'pin_mode("PB14", OUTPUT)'],
+    ["pin_write(pin, değer)", "Çıkış pinine yazar. Değer <code>0</code>/<code>1</code> ya da <code>false</code>/<code>true</code>.", 'pin_write("PB14", 1)'],
+    ["pin_toggle(pin)", "Çıkış pinini ters çevirir (yanıyorsa söndürür, sönükse yakar).", 'pin_toggle("PE1")'],
+    ["pin_read(pin)", "Pinin seviyesini okur: <code>0</code> ya da <code>1</code>.", 'if pin_read("PC13") == 1 then print("basili") end'],
+    ["pin_release(pin)", "Pini bırakır ve eski yapılandırmasına döndürür. Script bitince tüm pinler zaten otomatik bırakılır.", 'pin_release("PB14")'],
+    ["Pin yazımı", "Pin iki şekilde verilebilir: <code>\"PB14\"</code> metni ya da <code>PORT_B, 14</code>. Kart: LD1 <code>PB0</code> (önce terminalde <code>heartbeat stop</code>), LD2 <code>PE1</code>, LD3 <code>PB14</code>, B1 butonu <code>PC13</code>.", 'pin_toggle(PORT_E, 1)']
+  ]],
+  ["H723 — Zaman ve çıktı", true, [
+    ["delay_ms(ms)", "Belirtilen milisaniye kadar bekler. Bu sırada ■ Durdur algılanır.", "delay_ms(500)"],
+    ["millis()", "Kart açıldığından beri geçen süre (ms).", 'print(millis() / 1000, "sn")'],
+    ["print(...)", "Değerleri aralarına sekme koyarak bu konsola yazar.", 'print("deger:", 42)']
+  ]],
+  ["H723 — Sabitler", false, [
+    ["PORT_A … PORT_H", "Port numaraları (0…7).", "pin_claim(PORT_D, 0)"],
+    ["INPUT", "Giriş (dirençsiz).", "pin_mode(pin, INPUT)"],
+    ["OUTPUT", "Çıkış (push-pull).", "pin_mode(pin, OUTPUT)"],
+    ["INPUT_PULLUP", "Dahili pull-up dirençli giriş.", "pin_mode(pin, INPUT_PULLUP)"],
+    ["INPUT_PULLDOWN", "Dahili pull-down dirençli giriş.", "pin_mode(pin, INPUT_PULLDOWN)"]
+  ]],
+  ["Dil yapıları", false, [
+    ["local x = 5", "Yerel değişken tanımlar (tercih edilen).", "local sayac = 0"],
+    ["if … then … elseif … else … end", "Koşul.", "if x > 5 then print(\"buyuk\") else print(\"kucuk\") end"],
+    ["while koşul do … end", "Koşul doğru oldukça tekrarlar.", "while true do pin_toggle(led) delay_ms(500) end"],
+    ["for i = a, b, adım do … end", "Sayısal döngü (adım isteğe bağlı).", "for i = 1, 10 do print(i) end"],
+    ["for k, v in pairs(t) do … end", "Tablodaki tüm elemanları gezer. Dizi için <code>ipairs</code>.", "for i, v in ipairs({5, 6}) do print(i, v) end"],
+    ["repeat … until koşul", "Koşul doğru olana kadar tekrarlar (en az bir kez çalışır).", "repeat delay_ms(10) until pin_read(\"PC13\") == 1"],
+    ["break · goto etiket", "Döngüden çıkar · <code>::etiket::</code> noktasına atlar.", "if hata then break end"],
+    ["function ad(a, b) … end", "Fonksiyon tanımlar; <code>return</code> ile değer döndürür (birden fazla da olabilir).", "local function topla(a, b) return a + b end"],
+    ["return değer", "Script'in en üst seviyesinde: script'i bitirir; tamsayı döndürülürse konsolda gösterilir, negatif değer hata sayılır.", "return 0"],
+    ["Aritmetik", "<code>+ - * /</code> (bölme her zaman ondalık), <code>//</code> tam bölme, <code>%</code> mod, <code>^</code> üs.", "print(7 // 2, 7 % 2, 2 ^ 10)"],
+    ["Karşılaştırma · mantık", "<code>== ~= &lt; &gt; &lt;= &gt;=</code> · <code>and or not</code>. Yalnızca <code>nil</code> ve <code>false</code> yanlıştır (0 doğrudur).", "if not (a == b) then end"],
+    ["Bit işlemleri", "<code>&amp;</code> ve, <code>|</code> veya, <code>~</code> xor / not, <code>&lt;&lt; &gt;&gt;</code> kaydırma.", "print(0xF0 & 0x3C, 1 << 4)"],
+    ["Metin ·  uzunluk", "<code>..</code> birleştirir, <code>#</code> metin/dizi uzunluğu.", "print(\"LD\" .. 3, #\"merhaba\")"],
+    ["Tablolar", "Dizi ve sözlük tek yapıdır; diziler 1'den başlar.", "local t = {10, 20, ad = \"led\"} print(t[1], t.ad)"],
+    ["-- yorum · --[[ … ]]", "Tek satır · çok satırlı yorum.", "-- bu bir yorum"]
+  ]],
+  ["Temel fonksiyonlar", false, [
+    ["assert(v [, mesaj])", "<code>v</code> yanlışsa hata verip script'i durdurur, değilse tüm argümanları döndürür.", 'assert(pin_claim("PB14"))'],
+    ["error(mesaj [, seviye])", "Hata üretir; script durur (ya da <code>pcall</code> ile yakalanır).", 'error("sensor yok")'],
+    ["pcall(f, ...)", "Fonksiyonu korumalı çağırır: <code>true, sonuçlar</code> ya da <code>false, hata</code>.", "local ok, e = pcall(error, \"x\")"],
+    ["xpcall(f, işleyici, ...)", "<code>pcall</code> gibi; hata olursa işleyici fonksiyonu çağrılır.", "xpcall(f, print)"],
+    ["type(v)", "Türün adı: <code>nil</code>, <code>boolean</code>, <code>number</code>, <code>string</code>, <code>table</code>, <code>function</code>, <code>thread</code>.", "print(type(42))"],
+    ["tonumber(v [, taban])", "Sayıya çevirir; çevrilemezse <code>nil</code>.", 'tonumber("ff", 16)'],
+    ["tostring(v)", "Metne çevirir.", "tostring(3.5)"],
+    ["pairs(t)", "Tablodaki tüm anahtar/değerleri gezen yineleyici.", "for k, v in pairs(t) do end"],
+    ["ipairs(t)", "Diziyi 1'den sırayla gezen yineleyici.", "for i, v in ipairs(t) do end"],
+    ["next(t [, anahtar])", "Tablodaki bir sonraki eleman; boş tablo kontrolü için: <code>next(t) == nil</code>.", "if next(t) == nil then print(\"bos\") end"],
+    ["select(n, ...)", "n. argümandan sonrakileri döndürür; <code>select(\"#\", ...)</code> argüman sayısı.", 'select("#", 1, 2, 3)'],
+    ["rawequal(a, b)", "Metatablo kullanmadan eşitlik.", "rawequal(t, t)"],
+    ["rawget(t, k) · rawset(t, k, v)", "Metatablo kullanmadan okuma/yazma.", "rawset(t, \"a\", 1)"],
+    ["rawlen(v)", "Metatablo kullanmadan uzunluk.", "rawlen({1, 2})"],
+    ["setmetatable(t, mt) · getmetatable(t)", "Tabloya metatablo atar/okur (operatör aşırı yükleme, sınıf benzeri yapılar).", "setmetatable(t, {__index = varsayilan})"],
+    ["collectgarbage([komut])", "Çöp toplayıcı: <code>\"collect\"</code> topla, <code>\"count\"</code> kullanılan bellek (KB).", 'print(collectgarbage("count"), "KB")'],
+    ["warn(mesaj)", "UART loguna uyarı yazar (önce <code>warn(\"@on\")</code> ile açılmalı).", 'warn("@on") warn("dikkat")'],
+    ["_G · _VERSION", "Global tablo · Lua sürümü (<code>Lua 5.4</code>).", "print(_VERSION)"]
+  ]],
+  ["string — metin", false, [
+    ["string.format(biçim, ...)", "Biçimli metin: <code>%d</code> tamsayı, <code>%.2f</code> ondalık, <code>%s</code> metin, <code>%x</code> hex, <code>%5d</code> genişlik.", '("%d yanis, %.1f sn"):format(n, t)'],
+    ["string.len(s)", "Bayt uzunluğu (<code>#s</code> ile aynı).", 'string.len("abc")'],
+    ["string.sub(s, i [, j])", "Alt metin (1'den başlar, negatif sondan sayar).", 's:sub(1, 3)'],
+    ["string.upper(s) · lower(s)", "Büyük / küçük harf.", 's:upper()'],
+    ["string.rep(s, n [, ayraç])", "Metni n kez tekrarlar.", '("-"):rep(10)'],
+    ["string.reverse(s)", "Metni ters çevirir.", '("abc"):reverse()'],
+    ["string.find(s, desen [, baş [, düz]])", "Deseni arar; başlangıç ve bitiş konumunu döndürür.", 's:find("led")'],
+    ["string.match(s, desen)", "Desene uyan kısmı (yakalamaları) döndürür.", '("T=23.5"):match("T=([%d%.]+)")'],
+    ["string.gmatch(s, desen)", "Tüm eşleşmeleri gezen yineleyici.", 'for w in s:gmatch("%a+") do print(w) end'],
+    ["string.gsub(s, desen, yeni [, n])", "Eşleşmeleri değiştirir; yeni metin ve değişiklik sayısını döndürür.", 's:gsub(" ", "_")'],
+    ["string.byte(s [, i [, j]])", "Karakter kodları.", '("A"):byte()'],
+    ["string.char(...)", "Kodlardan metin.", "string.char(72, 105)"],
+    ["string.pack(biçim, ...) · unpack · packsize", "Değerleri ikili metne paketler / çözer / boyutunu verir (ör. <code>\"&lt;I2\"</code> 16 bit).", 'string.pack("<I2", 513)'],
+    ["string.dump(f)", "Fonksiyonun bytecode'unu metin olarak verir (kartta tekrar yüklenemez; yükleyiciler kapalı).", "string.dump(f)"]
+  ]],
+  ["table — tablo/dizi", false, [
+    ["table.insert(t, [konum,] v)", "Diziye eleman ekler (sona ya da konuma).", "table.insert(t, 5)"],
+    ["table.remove(t [, konum])", "Elemanı siler ve döndürür (varsayılan: son).", "local son = table.remove(t)"],
+    ["table.concat(t [, ayraç [, i [, j]]])", "Dizi elemanlarını metin olarak birleştirir.", 'table.concat({1, 2, 3}, ", ")'],
+    ["table.sort(t [, karşılaştır])", "Diziyi yerinde sıralar.", "table.sort(t, function(a, b) return a > b end)"],
+    ["table.pack(...) · table.unpack(t)", "Argümanları tabloya toplar (<code>n</code> alanıyla) · tabloyu argümanlara açar.", "print(table.unpack({1, 2}))"],
+    ["table.move(a, f, e, t [, b])", "Eleman aralığını kopyalar.", "table.move(a, 1, #a, 1, b)"]
+  ]],
+  ["math — matematik", false, [
+    ["math.abs(x) · math.max(...) · math.min(...)", "Mutlak değer · en büyük · en küçük.", "math.max(3, 9, 4)"],
+    ["math.floor(x) · math.ceil(x)", "Aşağı · yukarı yuvarlar.", "math.floor(3.7)"],
+    ["math.fmod(x, y) · math.modf(x)", "Bölümden kalan · tam ve ondalık kısım.", "math.modf(3.7)"],
+    ["math.sqrt(x) · math.exp(x) · math.log(x [, taban])", "Karekök · e^x · logaritma.", "math.log(100, 10)"],
+    ["math.sin · cos · tan · asin · acos · atan(y [, x])", "Trigonometri (radyan).", "math.sin(math.pi / 2)"],
+    ["math.rad(x) · math.deg(x)", "Dereceden radyana · radyandan dereceye.", "math.rad(90)"],
+    ["math.random([m [, n]]) · math.randomseed([x])", "Rastgele sayı: ondalık [0,1), [1,m] ya da [m,n] tamsayı · tohum.", "math.random(1, 6)"],
+    ["math.tointeger(x) · math.type(x)", "Tamsayıya çevirir · <code>\"integer\"</code>/<code>\"float\"</code>.", "math.type(1.0)"],
+    ["math.ult(a, b)", "İşaretsiz karşılaştırma (a &lt; b).", "math.ult(1, -1)"],
+    ["math.pi · math.huge · math.maxinteger · math.mininteger", "π · sonsuz · en büyük/küçük tamsayı.", "print(math.pi)"]
+  ]],
+  ["utf8 — Türkçe karakterler", false, [
+    ["utf8.len(s)", "Karakter sayısı (<code>#s</code> bayt sayar; \"ş\" 2 bayttır).", 'utf8.len("şeker")'],
+    ["utf8.char(...) · utf8.codepoint(s [, i [, j]])", "Kod noktalarından metin · metinden kod noktaları.", "utf8.char(351)"],
+    ["utf8.codes(s)", "Karakterleri gezen yineleyici.", "for p, c in utf8.codes(s) do end"],
+    ["utf8.offset(s, n [, i])", "n. karakterin bayt konumu.", "utf8.offset(s, 2)"],
+    ["utf8.charpattern", "Tek UTF-8 karakterine uyan desen.", "for ch in s:gmatch(utf8.charpattern) do end"]
+  ]],
+  ["coroutine — eşzamanlı görevler", false, [
+    ["coroutine.create(f) · coroutine.wrap(f)", "Eş-rutin oluşturur · çağrılabilir fonksiyon olarak oluşturur.", "local co = coroutine.wrap(function() coroutine.yield(1) end)"],
+    ["coroutine.resume(co, ...)", "Eş-rutini çalıştırır/devam ettirir.", "coroutine.resume(co)"],
+    ["coroutine.yield(...)", "Eş-rutini duraklatıp değer döndürür.", "coroutine.yield(x)"],
+    ["coroutine.status(co)", "<code>\"suspended\"</code>, <code>\"running\"</code>, <code>\"normal\"</code>, <code>\"dead\"</code>.", "coroutine.status(co)"],
+    ["coroutine.running() · isyieldable() · close(co)", "Çalışan eş-rutin · yield edilebilir mi · kapat.", "coroutine.close(co)"]
+  ]],
+  ["Kurallar ve sınırlar", false, [
+    ["■ Durdur", "Her API çağrısında ve her 1000 komutta kontrol edilir; sonsuz döngüler de durur.", ""],
+    ["Bellek", "Script en fazla 96 KB kullanabilir; aşılırsa script durur, sistem etkilenmez.", ""],
+    ["Hatalar", "Sözdizimi hataları ▶ Çalıştır'da satır numarasıyla (ör. <code>led:5:</code>), çalışma hataları bu konsolda gösterilir.", ""],
+    ["Kapalı kütüphaneler", "Güvenlik için <code>io</code>, <code>os</code>, <code>debug</code>, <code>require</code>, <code>load</code>, <code>loadfile</code>, <code>dofile</code> yoktur.", ""],
+    ["Pinler", "Yalnızca izin listesindeki pinler alınabilir; Ethernet, UART, SWD pinleri korunur. Script bitince tüm pinler eski hâline döner.", ""]
+  ]]
+];
+
+/* Referansı (isteğe bağlı arama filtresiyle) çizer. */
+function renderRef(){
+  const q = $("#refQ").value.trim().toLowerCase();
+  $("#refBody").innerHTML = REF.map(([title, open, rows]) => {
+    const hit = rows.filter(r => !q || (r[0] + " " + r[1] + " " + r[2]).toLowerCase().includes(q));
+    if (!hit.length) return "";
+    return `<details ${open || q ? "open" : ""}><summary>${esc(title)} <span class="mut">(${hit.length})</span></summary>
+      <div class="tw"><table>${hit.map(([c, d, ex]) => `<tr><td>${esc(c)}</td><td>${d}${ex ? `<div class="mut mono" style="margin-top:3px">${esc(ex)}</div>` : ""}</td></tr>`).join("")}</table></div></details>`;
+  }).join("") || '<div class="mut" style="font-size:12px">Eşleşme yok</div>';
+}
+$("#refQ").addEventListener("input", renderRef);
+renderRef();
 
 /* Editor: satır numarası + Tab */
 const src = $("#sSrc");
