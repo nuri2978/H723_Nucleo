@@ -16,7 +16,7 @@
 #define SCRIPT_MAX_COUNT   8
 #define SCRIPT_NAME_MAX    24
 #define SCRIPT_DESC_MAX    80                       /* karakter (UTF-8 kod noktası) */
-#define SCRIPT_DESC_BYTES  (SCRIPT_DESC_MAX * 4)
+#define SCRIPT_DESC_BYTES  (SCRIPT_DESC_MAX * 2)          /* Türkçe karakterler 2 bayt */
 #define SCRIPT_SRC_MAX     (16U * 1024U)
 #define SCRIPT_BIN_MAX     (32U * 1024U)
 
@@ -42,8 +42,17 @@ typedef struct {
 /** @brief Store kilidini hazırlar. */
 void script_store_init(void);
 
-/** @brief Tüm script'leri id sırasıyla listeler. */
-size_t script_store_list(script_meta_t *out, size_t max);
+/**
+ * @brief Script gezinme callback'i.
+ * @return Devam etmek için true
+ */
+typedef bool (*script_iter_fn)(const script_meta_t *meta, void *ctx);
+
+/**
+ * @brief Tüm script'leri id sırasıyla, tek tek gezer (stack'te tek kayıt tutulur).
+ * @return Gezilen script sayısı
+ */
+size_t script_store_foreach(script_iter_fn fn, void *ctx);
 
 /** @brief Tek script'in meta verisi. */
 bool script_store_get(int32_t id, script_meta_t *meta);

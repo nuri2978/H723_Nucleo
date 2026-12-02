@@ -26,21 +26,24 @@ static bool resolve_script(const char *arg, int32_t *id)
     return script_store_find_by_name(arg, id);
 }
 
+/** @brief Tek script satırını yazar. */
+static bool list_cb(const script_meta_t *m, void *ctx)
+{
+    const script_status_t *st = ctx;
+
+    console_printf("%3ld  %-24s %-5s %6lu B %s%s\n", (long)m->id, m->name,
+                   m->bin_type ? script_bin_name(m->bin_type) : "-", (unsigned long)m->bin_size,
+                   m->autorun ? "[autorun]" : "", (st->running && st->id == m->id) ? " [çalışıyor]" : "");
+    return true;
+}
+
 /** @brief script list: kayıtlı script'ler. */
 static void script_list(void)
 {
-    script_meta_t list[SCRIPT_MAX_COUNT];
     script_status_t st;
-    const size_t n = script_store_list(list, SCRIPT_MAX_COUNT);
 
     script_engine_status(&st);
-    for (size_t i = 0; i < n; i++) {
-        console_printf("%3ld  %-24s %-5s %6lu B %s%s\n", (long)list[i].id, list[i].name,
-                       list[i].bin_type ? script_bin_name(list[i].bin_type) : "-",
-                       (unsigned long)list[i].bin_size, list[i].autorun ? "[autorun]" : "",
-                       (st.running && st.id == list[i].id) ? " [çalışıyor]" : "");
-    }
-    if (n == 0U) {
+    if (script_store_foreach(list_cb, &st) == 0U) {
         console_printf("Kayıtlı script yok\n");
     }
 }

@@ -15,7 +15,7 @@
 #include "sys/clock.h"
 #include "sys/storage.h"
 
-#define META_MAGIC  0x3254454DUL     /* "MET2" */
+#define META_MAGIC  0x3354454DUL     /* "MET3" */
 #define KEY_MAX     32
 
 static SemaphoreHandle_t s_mutex;
@@ -112,16 +112,21 @@ static void list_ids(id_list_t *l)
     qsort(l->ids, l->count, sizeof l->ids[0], cmp_id);
 }
 
-/** @brief Script'leri listeler. */
-size_t script_store_list(script_meta_t *out, size_t max)
+/** @brief Script'leri tek tek gezer. */
+size_t script_store_foreach(script_iter_fn fn, void *ctx)
 {
     id_list_t ids;
+    script_meta_t meta;
     size_t n = 0;
 
     list_ids(&ids);
-    for (size_t i = 0; i < ids.count && n < max; i++) {
-        if (read_meta(ids.ids[i], &out[n])) {
-            n++;
+    for (size_t i = 0; i < ids.count; i++) {
+        if (!read_meta(ids.ids[i], &meta)) {
+            continue;
+        }
+        n++;
+        if (fn != NULL && !fn(&meta, ctx)) {
+            break;
         }
     }
     return n;
@@ -133,34 +138,85 @@ bool script_store_get(int32_t id, script_meta_t *meta)
     return read_meta(id, meta);
 }
 
+/** @brief Arama bağlamı. */
+typedef struct {
+    const char *name;       /* NULL ise autorun aranır */
+    int32_t     id;
+    bool        found;
+} find_ctx_t;
+
+/** @brief Ada ya da autorun bayrağına göre eşleşmeyi arar. */
+static bool find_cb(const script_meta_t *m, void *ctx)
+{
+    find_ctx_t *f = ctx;
+
+    if ((f->name != NULL && strcmp(m->name, f->name) == 0) || (f->name == NULL && m->autorun)) {
+        f->id = m->id;
+        f->found = true;
+        return false;
+    }
+    return true;
+}
+
 /** @brief Ada göre arama. */
 bool script_store_find_by_name(const char *name, int32_t *id)
 {
-    script_meta_t all[SCRIPT_MAX_COUNT];
-    const size_t n = script_store_list(all, SCRIPT_MAX_COUNT);
+    find_ctx_t f = { name, 0, false };
 
-    for (size_t i = 0; i < n; i++) {
-        if (strcmp(all[i].name, name) == 0) {
-            *id = all[i].id;
-            return true;
-        }
-    }
-    return false;
+    script_store_foreach(find_cb, &f);
+    *id = f.id;
+    return f.found;
 }
 
 /** @brief Autorun script'i bulur. */
 bool script_store_find_autorun(int32_t *id)
 {
-    script_meta_t all[SCRIPT_MAX_COUNT];
-    const size_t n = script_store_list(all, SCRIPT_MAX_COUNT);
+    find_ctx_t f = { NULL, 0, false };
 
-    for (size_t i = 0; i < n; i++) {
-        if (all[i].autorun) {
-            *id = all[i].id;
-            return true;
-        }
+    script_store_foreach(find_cb, &f);
+    *id = f.id;
+    return f.found;
+}
+
+/** @brief Kaydetme ön kontrolü bağlamı. */
+typedef struct {
+    const char   *name;
+    int32_t       id;
+    int32_t       max_id;
+    bool          name_taken;
+    bool          exists;
+    script_meta_t current;
+} save_ctx_t;
+
+/** @brief En büyük id'yi, ad çakışmasını ve güncellenecek kaydı bulur. */
+static bool save_scan_cb(const script_meta_t *m, void *ctx)
+{
+    save_ctx_t *c = ctx;
+
+    if (m->id > c->max_id) {
+        c->max_id = m->id;
     }
-    return false;
+    if (strcmp(m->name, c->name) == 0 && m->id != c->id) {
+        c->name_taken = true;
+    }
+    if (m->id == c->id) {
+        c->current = *m;
+        c->exists = true;
+    }
+    return true;
+}
+
+/** @brief Diğer script'lerin autorun bayrağını kaldırır. */
+static bool clear_autorun_cb(const script_meta_t *m, void *ctx)
+{
+    const int32_t keep = *(const int32_t *)ctx;
+
+    if (m->autorun && m->id != keep) {
+        script_meta_t copy = *m;
+        copy.autorun = false;
+        (void)write_meta(&copy);
+    }
+    return true;
 }
 
 /**
@@ -169,10 +225,9 @@ bool script_store_find_autorun(int32_t *id)
 app_err_t script_store_save(int32_t id, const char *name, const char *desc,
                             const char *src, size_t src_len, bool autorun, int32_t *out_id)
 {
-    script_meta_t all[SCRIPT_MAX_COUNT];
+    save_ctx_t scan = { name, id, 0, false, false, { 0 } };
     script_meta_t meta;
     char key[KEY_MAX];
-    int32_t max_id = 0;
     app_err_t err = APP_OK;
     size_t n;
 
@@ -187,23 +242,12 @@ app_err_t script_store_save(int32_t id, const char *name, const char *desc,
     }
 
     xSemaphoreTake(s_mutex, portMAX_DELAY);
-    n = script_store_list(all, SCRIPT_MAX_COUNT);
-    memset(&meta, 0, sizeof meta);
-    for (size_t i = 0; i < n; i++) {
-        if (all[i].id > max_id) {
-            max_id = all[i].id;
-        }
-        if (strcmp(all[i].name, name) == 0 && all[i].id != id) {
-            err = APP_ERR(409, "Bu ad zaten var");
-        }
-        if (all[i].id == id) {
-            meta = all[i];
-        }
-    }
-    if (app_ok(err) && id >= 0 && meta.magic != META_MAGIC) {
+    n = script_store_foreach(save_scan_cb, &scan);
+    if (scan.name_taken) {
+        err = APP_ERR(409, "Bu ad zaten var");
+    } else if (id >= 0 && !scan.exists) {
         err = APP_ERR(404, "Script bulunamadı");
-    }
-    if (app_ok(err) && id < 0 && n >= SCRIPT_MAX_COUNT) {
+    } else if (id < 0 && n >= SCRIPT_MAX_COUNT) {
         err = APP_ERR(400, "En fazla 8 script");
     }
     if (!app_ok(err)) {
@@ -211,9 +255,12 @@ app_err_t script_store_save(int32_t id, const char *name, const char *desc,
         return err;
     }
 
-    if (id < 0) {
+    if (scan.exists) {
+        meta = scan.current;
+    } else {
+        memset(&meta, 0, sizeof meta);
         meta.magic = META_MAGIC;
-        meta.id = max_id + 1;
+        meta.id = scan.max_id + 1;
     }
     strcpy(meta.name, name);
     strcpy(meta.desc, desc);
@@ -225,12 +272,7 @@ app_err_t script_store_save(int32_t id, const char *name, const char *desc,
         err = APP_ERR(507, "Depolama dolu veya yazma hatası");
     } else if (autorun) {
         /* Aynı anda tek autorun: diğerlerinin bayrağını kaldır. */
-        for (size_t i = 0; i < n; i++) {
-            if (all[i].autorun && all[i].id != meta.id) {
-                all[i].autorun = false;
-                (void)write_meta(&all[i]);
-            }
-        }
+        script_store_foreach(clear_autorun_cb, &meta.id);
     }
     xSemaphoreGive(s_mutex);
     *out_id = meta.id;

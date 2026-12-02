@@ -66,13 +66,22 @@ static void write_running(json_writer_t *w, const char *key)
     }
 }
 
+/** @brief Liste callback'i: her script'i JSON nesnesi olarak yazar. */
+static bool list_cb(const script_meta_t *m, void *ctx)
+{
+    json_writer_t *w = ctx;
+
+    jw_obj_begin(w);
+    write_meta_fields(w, m);
+    jw_obj_end(w);
+    return true;
+}
+
 /**
  * @brief GET /api/scripts
  */
 void api_scripts_list(http_request_t *req, http_response_t *res)
 {
-    script_meta_t list[SCRIPT_MAX_COUNT];
-    const size_t n = script_store_list(list, SCRIPT_MAX_COUNT);
     json_writer_t w;
 
     (void)req;
@@ -80,11 +89,7 @@ void api_scripts_list(http_request_t *req, http_response_t *res)
     jw_obj_begin(&w);
     jw_key(&w, "scripts");
     jw_arr_begin(&w);
-    for (size_t i = 0; i < n; i++) {
-        jw_obj_begin(&w);
-        write_meta_fields(&w, &list[i]);
-        jw_obj_end(&w);
-    }
+    script_store_foreach(list_cb, &w);
     jw_arr_end(&w);
     write_running(&w, "running");
     jw_obj_end(&w);

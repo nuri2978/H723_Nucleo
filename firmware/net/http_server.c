@@ -34,7 +34,7 @@
 #define HTTP_RECV_TIMEOUT   5000
 #define HTTP_QUEUE_LEN      6
 #define HTTP_TASK_PRIO      3
-#define HTTP_WORKER_STACK   1536U       /* word */
+#define HTTP_WORKER_STACK   2048U       /* word = 8 KB */
 
 /** @brief Bağlantıdan bayt bayt/blok okuma için netbuf imleci. */
 typedef struct {

@@ -13,7 +13,7 @@ add_link_options(-fsanitize=address,undefined)
 
 enable_testing()
 
-add_executable(test_util test_util.c ${FW}/util/json_writer.c ${FW}/util/fmt.c ${FW}/util/json_reader.c ${FW}/util/timeconv.c)
+add_executable(test_util test_util.c ${FW}/util/json_writer.c ${FW}/util/fmt.c ${FW}/util/json_reader.c ${FW}/util/timeconv.c ${FW}/util/net_validate.c)
 target_include_directories(test_util PRIVATE ${FW} ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/jsmn)
 add_test(NAME util COMMAND test_util)
 

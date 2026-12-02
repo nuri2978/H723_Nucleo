@@ -30,6 +30,9 @@ const http_route_t g_api_routes[] = {
     { HTTP_DELETE, "/api/users/*",   "users",       api_users_delete },
     { HTTP_GET,    "/api/roles",     "users",       api_roles_get },
     { HTTP_PUT,    "/api/roles",     "users",       api_roles_put },
+
+    { HTTP_GET,    "/api/net",       "net",         api_net_get },
+    { HTTP_PUT,    "/api/net",       "net",         api_net_put },
 };
 
 const size_t g_api_route_count = sizeof g_api_routes / sizeof g_api_routes[0];

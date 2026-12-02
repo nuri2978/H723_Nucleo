@@ -80,8 +80,6 @@ static void board_gpio_init(void)
  */
 static void app_init_task(void *arg)
 {
-    net_config_t net;
-
     (void)arg;
     if (storage_init()) {
         storage_start_task();
@@ -94,9 +92,7 @@ static void app_init_task(void *arg)
     script_store_init();
     script_engine_init();
 
-    net_config_defaults(&net);
-    net_init(&net);
-    clock_start_sntp(net.gw);
+    net_init();
     http_server_start();
     console_start_task();
 
@@ -131,7 +127,7 @@ int main(void)
     script_log_init();
     heartbeat_start_task();
     monitor_start_task();
-    xTaskCreate(app_init_task, "AppInit", 2048, NULL, 4, NULL);
+    xTaskCreate(app_init_task, "AppInit", 1280, NULL, 4, NULL);
 
     vTaskStartScheduler();
     for (;;) { }

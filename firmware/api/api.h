@@ -50,4 +50,8 @@ void api_script_run(http_request_t *req, http_response_t *res);
 void api_script_stop(http_request_t *req, http_response_t *res);
 void api_script_status(http_request_t *req, http_response_t *res);
 
+/* --- Ağ -------------------------------------------------------------------- */
+void api_net_get(http_request_t *req, http_response_t *res);
+void api_net_put(http_request_t *req, http_response_t *res);
+
 #endif /* API_H */
