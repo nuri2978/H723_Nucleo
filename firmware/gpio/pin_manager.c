@@ -9,6 +9,7 @@
 
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "task.h"
 #include "stm32h7xx_hal.h"
 
 #define PM_MAX_PERIPHS 4
@@ -53,16 +54,20 @@ static pm_periph_t       s_periphs[PM_MAX_PERIPHS];
 static size_t            s_periph_count;
 static SemaphoreHandle_t s_mutex;
 
-/** @brief Tablo kilidini alır. */
+/** @brief Tablo kilidini alır (zamanlayıcı başlamadan önce gerekmez). */
 static void lock(void)
 {
-    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+        xSemaphoreTake(s_mutex, portMAX_DELAY);
+    }
 }
 
 /** @brief Tablo kilidini bırakır. */
 static void unlock(void)
 {
-    xSemaphoreGive(s_mutex);
+    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+        xSemaphoreGive(s_mutex);
+    }
 }
 
 /** @brief Port/pin aralık kontrolü. */
