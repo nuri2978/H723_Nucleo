@@ -407,6 +407,9 @@ static void handle_connection(http_worker_t *wk, struct netconn *nc)
     if (netconn_peer(nc, &peer, &port) == ERR_OK) {
         req->remote_ip = ip_2_ip4(&peer)->addr;
     }
+    if (netconn_addr(nc, &peer, &port) == ERR_OK) {
+        req->local_ip = ip_2_ip4(&peer)->addr;
+    }
 
     if (read_head(&rd, wk->head, sizeof wk->head, &overflow) == 0U) {
         if (overflow) {

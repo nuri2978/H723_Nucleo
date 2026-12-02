@@ -16,3 +16,9 @@
 [submodule "third_party/lan8742"]
 	path = third_party/lan8742
 	url = https://github.com/STMicroelectronics/stm32-lan8742.git
+[submodule "third_party/FlashDB"]
+	path = third_party/FlashDB
+	url = https://github.com/armink/FlashDB.git
+[submodule "third_party/jsmn"]
+	path = third_party/jsmn
+	url = https://github.com/zserge/jsmn.git

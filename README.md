@@ -3,9 +3,9 @@
 STM32H723ZG (Cortex-M7) için FreeRTOS + lwIP tabanlı firmware. Ethernet üzerinden
 gzip'li bir web arayüzü (`web/index.html`) ve JSON REST API sunar.
 
-> Durum: **Adım 2** tamamlandı. Çalışanlar: Ethernet, lwIP, HTTP sunucusu,
-> `GET /`, `/api/health`, `/api/tasks`. Kimlik doğrulama henüz **yok**
-> (Adım 3'te eklenecek).
+> Durum: **Adım 3** tamamlandı. Çalışanlar: Ethernet, lwIP, HTTP sunucusu,
+> `GET /`, `/api/health`, `/api/tasks`, oturum/RBAC, kullanıcı ve rol uçları,
+> FlashDB depolama, UART terminali. Varsayılan giriş: `admin` / `admin123`.
 
 ## Gerekenler
 

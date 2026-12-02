@@ -68,6 +68,7 @@ SECTIONS
   {
     . = ALIGN(8);
     _sitcm = .;
+    LONG(0) LONG(0)          /* 0x00000000'da fonksiyon olmasın (NULL) */
     *(.itcm_text) *(.itcm_text*)
     . = ALIGN(8);
     _eitcm = .;

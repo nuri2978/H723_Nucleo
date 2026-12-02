@@ -24,7 +24,6 @@
 #define HTTP_RES_BUF      1460      /* bir TCP segmenti */
 
 struct netconn;
-struct auth_session;
 
 /** @brief Desteklenen HTTP metotları. */
 typedef enum {
@@ -34,6 +33,15 @@ typedef enum {
     HTTP_DELETE,
     HTTP_OTHER
 } http_method_t;
+
+/** @brief İsteğin doğrulanmış oturum bilgisi (router doldurur). */
+typedef struct {
+    bool    valid;
+    char    token[HTTP_TOKEN_MAX + 1];
+    char    user[17];
+    char    role[16];
+    uint8_t perms;
+} http_auth_t;
 
 /** @brief Ayrıştırılmış istek. */
 typedef struct {
@@ -48,7 +56,8 @@ typedef struct {
     uint8_t *body;                          /* '\0' ile sonlandırılmış */
     uint32_t body_len;
     uint32_t remote_ip;                     /* ağ bayt sırası */
-    struct auth_session *session;           /* doğrulanmış oturum (varsa) */
+    uint32_t local_ip;                      /* isteğin geldiği yerel adres */
+    http_auth_t auth;
 } http_request_t;
 
 /** @brief Yanıt yazma durumu. */

@@ -4,7 +4,9 @@
  */
 #include "test_main.h"
 #include "util/fmt.h"
+#include "util/json_reader.h"
 #include "util/json_writer.h"
+#include "util/timeconv.h"
 
 static char   g_out[512];
 static size_t g_len;
@@ -63,10 +65,51 @@ static void test_fmt(void)
     CHECK_STR(buf, "00:80:E1:2A:4F:10");
 }
 
+/** @brief Ayrıştırma, iç içe atlama ve kaçış çözme. */
+static void test_reader(void)
+{
+    char js[] = "{\"id\":null,\"o\":{\"x\":[1,2,{\"y\":3}]},\"name\":\"a\\\"b\\n\\u00e7\\ud83d\\ude00\","
+                "\"autorun\":true,\"n\":-42}";
+    json_doc_t d;
+    char buf[32];
+    bool b = false;
+    int32_t n = 0;
+
+    CHECK(json_parse(&d, js, strlen(js)));
+    CHECK(json_is_null(&d, 0, "id"));
+    CHECK(json_get_bool(&d, 0, "autorun", &b) && b);
+    CHECK(json_get_int(&d, 0, "n", &n) && n == -42);
+    CHECK(json_get_str(&d, 0, "name", buf, sizeof buf));
+    CHECK_STR(buf, "a\"b\n\xc3\xa7\xf0\x9f\x98\x80");
+    CHECK(json_obj_get(&d, 0, "y") < 0);
+    CHECK(json_obj_get(&d, json_obj_get(&d, 0, "o"), "x") > 0);
+    CHECK(!json_get_str(&d, 0, "missing", buf, sizeof buf));
+}
+
+/** @brief Unix <-> takvim dönüşümü ve biçimlendirme. */
+static void test_time(void)
+{
+    civil_time_t c;
+    char buf[24];
+
+    unix_to_civil(1796198280U, &c);           /* 2026-12-02 07:58:00 UTC */
+    CHECK(c.year == 2026 && c.month == 12 && c.day == 2 && c.hour == 7 && c.min == 58);
+    CHECK(c.wday == 3);                       /* Çarşamba */
+    CHECK(civil_to_unix(&c) == 1796198280U);
+    unix_to_civil(951782400U, &c);            /* 2000-02-29 */
+    CHECK(c.year == 2000 && c.month == 2 && c.day == 29);
+    format_datetime(1796198280U, 180, buf, sizeof buf);
+    CHECK_STR(buf, "2026-12-02 10:58");
+    format_datetime(0, 180, buf, sizeof buf);
+    CHECK_STR(buf, "\xE2\x80\x93");
+}
+
 /** @brief Test giriş noktası. */
 int main(void)
 {
     test_json();
     test_fmt();
+    test_reader();
+    test_time();
     return TEST_RESULT();
 }

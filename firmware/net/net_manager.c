@@ -142,3 +142,11 @@ void net_get_config(net_config_t *cfg)
 {
     *cfg = s_cfg;
 }
+
+/**
+ * @brief Giriş bildirimi. (Adım 5: güvenli uygulama onayı burada yapılacak.)
+ */
+void net_on_login(uint32_t local_ip)
+{
+    (void)local_ip;
+}

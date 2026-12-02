@@ -80,7 +80,7 @@ target_compile_definitions(h723_fw PRIVATE
 target_compile_options(h723_fw PRIVATE
     $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Wno-unused-parameter -Wshadow -Wstrict-prototypes>)
 
-target_link_libraries(h723_fw PRIVATE stm32_hal freertos lwip lan8742)
+target_link_libraries(h723_fw PRIVATE stm32_hal freertos lwip lan8742 flashdb jsmn)
 
 target_link_options(h723_fw PRIVATE
     -T${CMAKE_BINARY_DIR}/h723_app.ld

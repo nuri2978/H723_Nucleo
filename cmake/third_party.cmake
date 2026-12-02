@@ -62,3 +62,23 @@ target_compile_options(lwip PRIVATE -w)
 add_library(lan8742 STATIC ${TP}/lan8742/lan8742.c)
 target_include_directories(lan8742 PUBLIC ${TP}/lan8742)
 target_link_libraries(lan8742 PUBLIC mcu_common)
+
+# --- FlashDB (KVDB, FAL modu) -------------------------------------------------
+set(FDB_DIR ${TP}/FlashDB)
+add_library(flashdb STATIC
+    ${FDB_DIR}/src/fdb.c
+    ${FDB_DIR}/src/fdb_kvdb.c
+    ${FDB_DIR}/src/fdb_utils.c
+    ${FDB_DIR}/port/fal/src/fal.c
+    ${FDB_DIR}/port/fal/src/fal_flash.c
+    ${FDB_DIR}/port/fal/src/fal_partition.c)
+target_include_directories(flashdb PUBLIC ${FDB_DIR}/inc ${FDB_DIR}/port/fal/inc)
+target_link_libraries(flashdb PUBLIC freertos)
+target_compile_definitions(flashdb PUBLIC
+    FLASH_STORAGE_ADDR=${FLASH_STORAGE_ADDR}
+    FLASH_STORAGE_SIZE=${FLASH_STORAGE_SIZE})
+target_compile_options(flashdb PRIVATE -w)
+
+# --- jsmn (başlık dosyası JSON ayrıştırıcı) -------------------------------------
+add_library(jsmn INTERFACE)
+target_include_directories(jsmn INTERFACE ${TP}/jsmn)

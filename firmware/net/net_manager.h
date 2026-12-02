@@ -54,4 +54,11 @@ void net_get_status(net_status_t *st);
 /** @brief Şu an uygulanan ayarın kopyasını döndürür. */
 void net_get_config(net_config_t *cfg);
 
+/**
+ * @brief Başarılı web girişi bildirimi. Güvenli uygulama (rollback) bekleniyorsa
+ *        ve giriş yeni adrese yapıldıysa ayar kalıcı hale getirilir.
+ * @param local_ip İsteğin ulaştığı kart adresi (ağ bayt sırası)
+ */
+void net_on_login(uint32_t local_ip);
+
 #endif /* NET_MANAGER_H */

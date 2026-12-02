@@ -2,21 +2,30 @@
  * @file    main.c
  * @brief   Giriş noktası: donanım başlatma, task'ların oluşturulması, zamanlayıcı.
  */
+#include <stdbool.h>
 #include <string.h>
 
 #include "FreeRTOS.h"
 #include "task.h"
 
 #include "board.h"
+#include "auth/session.h"
+#include "auth/user_db.h"
 #include "core/mpu_cache.h"
 #include "core/system_clock.h"
 #include "drivers/reset_cause.h"
 #include "drivers/rng.h"
 #include "net/http.h"
 #include "net/net_manager.h"
+#include "sys/clock.h"
+#include "sys/console.h"
+#include "sys/factory_reset.h"
 #include "sys/heartbeat.h"
 #include "sys/log.h"
 #include "sys/monitor.h"
+#include "sys/storage.h"
+
+static bool s_factory_reset;
 
 /* Linker script sembolleri */
 extern uint32_t __flash_vectors[];
@@ -70,10 +79,22 @@ static void app_init_task(void *arg)
     net_config_t net;
 
     (void)arg;
+    if (storage_init()) {
+        storage_start_task();
+    }
+    if (s_factory_reset) {
+        factory_reset_apply();
+    }
+    userdb_init();
+    session_init();
+
     net_config_defaults(&net);
     net_init(&net);
+    clock_start_sntp(net.gw);
     http_server_start();
+    console_start_task();
 
+    userdb_benchmark();
     log_printf("init: hazır");
     vTaskDelete(NULL);
 }
@@ -93,13 +114,15 @@ int main(void)
     log_init();
     reset_cause_capture();
     rng_init();
+    clock_init();
+    s_factory_reset = factory_reset_requested();
 
     log_printf("H723 firmware %s (%s), %lu MHz, reset: %s", FW_VERSION, FW_BUILD_DATE,
                (unsigned long)(HAL_RCC_GetSysClockFreq() / 1000000UL), reset_cause_str());
 
     heartbeat_start_task();
     monitor_start_task();
-    xTaskCreate(app_init_task, "AppInit", 1024, NULL, 4, NULL);
+    xTaskCreate(app_init_task, "AppInit", 2048, NULL, 4, NULL);
 
     vTaskStartScheduler();
     for (;;) { }

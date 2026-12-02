@@ -85,6 +85,7 @@ void sntp_time_set_cb(unsigned long sec);
 #define SNTP_SERVER_DNS                 1
 #define SNTP_SET_SYSTEM_TIME(sec)       sntp_time_set_cb((unsigned long)(sec))
 #define SNTP_UPDATE_DELAY               (3600UL * 1000UL)
+#define SNTP_MAX_SERVERS                2
 
 /* --- Hata ayıklama / istatistik ---------------------------------------- */
 #define LWIP_STATS                      0

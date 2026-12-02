@@ -27,4 +27,17 @@ void api_web_index(http_request_t *req, http_response_t *res);
 void api_health(http_request_t *req, http_response_t *res);
 void api_tasks(http_request_t *req, http_response_t *res);
 
+/* --- Kimlik doğrulama ----------------------------------------------------- */
+void api_login(http_request_t *req, http_response_t *res);
+void api_logout(http_request_t *req, http_response_t *res);
+void api_password(http_request_t *req, http_response_t *res);
+
+/* --- Kullanıcılar / roller ---------------------------------------------- */
+void api_users_list(http_request_t *req, http_response_t *res);
+void api_users_add(http_request_t *req, http_response_t *res);
+void api_users_update(http_request_t *req, http_response_t *res);
+void api_users_delete(http_request_t *req, http_response_t *res);
+void api_roles_get(http_request_t *req, http_response_t *res);
+void api_roles_put(http_request_t *req, http_response_t *res);
+
 #endif /* API_H */

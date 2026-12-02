@@ -9,13 +9,17 @@
 
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "stream_buffer.h"
 #include "task.h"
 #include "board.h"
 
-#define LOG_LINE_MAX 192
+#define LOG_LINE_MAX   192
+#define LOG_RX_BUFFER  128
+#define UART_IRQ_PRIO  6
 
-static UART_HandleTypeDef s_uart;
-static SemaphoreHandle_t  s_mutex;
+static UART_HandleTypeDef   s_uart;
+static SemaphoreHandle_t    s_mutex;
+static StreamBufferHandle_t s_rx;
 
 /**
  * @brief USART3 pinlerini (PD8/PD9, AF7) ve periferi yapılandırır.
@@ -50,6 +54,40 @@ void log_init(void)
     HAL_UART_Init(&s_uart);
 
     s_mutex = xSemaphoreCreateMutex();
+    s_rx = xStreamBufferCreate(LOG_RX_BUFFER, 1);
+
+    /* RX: her bayt için kesme; veri stream buffer'a aktarılır. */
+    CONSOLE_UART->CR1 |= USART_CR1_RXNEIE_RXFNEIE;
+    HAL_NVIC_SetPriority(USART3_IRQn, UART_IRQ_PRIO, 0);
+    HAL_NVIC_EnableIRQ(USART3_IRQn);
+}
+
+/**
+ * @brief USART3 kesmesi: alınan baytı konsol buffer'ına koyar, hataları temizler.
+ */
+void USART3_IRQHandler(void)
+{
+    BaseType_t woken = pdFALSE;
+    const uint32_t isr = CONSOLE_UART->ISR;
+
+    if ((isr & (USART_ISR_ORE | USART_ISR_FE | USART_ISR_NE | USART_ISR_PE)) != 0U) {
+        CONSOLE_UART->ICR = USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF | USART_ICR_PECF;
+    }
+    if ((isr & USART_ISR_RXNE_RXFNE) != 0U) {
+        const uint8_t c = (uint8_t)CONSOLE_UART->RDR;
+        xStreamBufferSendFromISR(s_rx, &c, 1, &woken);
+    }
+    portYIELD_FROM_ISR(woken);
+}
+
+/**
+ * @brief Konsoldan bir karakter bekler.
+ */
+int log_getc(uint32_t timeout_ms)
+{
+    uint8_t c;
+
+    return xStreamBufferReceive(s_rx, &c, 1, pdMS_TO_TICKS(timeout_ms)) == 1U ? (int)c : -1;
 }
 
 /**
