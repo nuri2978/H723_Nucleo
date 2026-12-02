@@ -4,6 +4,7 @@
  */
 #include "drivers/rng.h"
 
+#include <stdbool.h>
 #include <string.h>
 
 #include "FreeRTOS.h"
@@ -35,30 +36,39 @@ void rng_init(void)
 }
 
 /**
- * @brief Bir sonraki 32 bitlik rastgele değeri bekleyerek okur.
- *        Ardışık iki aynı değer (takılı kalma) ve hata bayrakları kontrol edilir.
+ * @brief Bir sonraki 32 bitlik rastgele değeri okur.
+ *        Kritik bölge yalnızca tek bir register okumasını kapsar; veri hazır
+ *        değilse kesmeler açıkken tekrar denenir (sistem asla RNG'de donmaz).
+ *        Sıfır ve ardışık aynı değer (takılı kalma) kabul edilmez.
  */
 uint32_t rng_u32(void)
 {
     static uint32_t last;
-    uint32_t value;
 
-    taskENTER_CRITICAL();
-    for (;;) {
-        if ((RNG->SR & (RNG_SR_SECS | RNG_SR_CECS)) != 0U) {
+    for (uint32_t spins = 0;; spins++) {
+        uint32_t value = 0;
+        bool ok = false;
+
+        taskENTER_CRITICAL();
+        const uint32_t sr = RNG->SR;
+        if ((sr & (RNG_SR_SECS | RNG_SR_CECS)) != 0U) {
             rng_restart();
+        } else if ((sr & RNG_SR_DRDY) != 0U) {
+            value = RNG->DR;
+            if (value != 0U && value != last) {
+                last = value;
+                ok = true;
+            }
         }
-        if ((RNG->SR & RNG_SR_DRDY) == 0U) {
-            continue;
+        taskEXIT_CRITICAL();
+
+        if (ok) {
+            return value;
         }
-        value = RNG->DR;
-        if (value != 0U && value != last) {
-            break;
+        if (spins > 64U && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+            taskYIELD();
         }
     }
-    last = value;
-    taskEXIT_CRITICAL();
-    return value;
 }
 
 /**

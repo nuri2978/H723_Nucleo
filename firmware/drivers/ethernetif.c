@@ -30,6 +30,8 @@
 #define ETH_LINK_POLL_MS     500U
 #define ETHIF_TASK_STACK     512U       /* word */
 #define ETHIF_TASK_PRIO      6U
+#define ETH_STATS_PERIOD_MS  5000U          /* teşhis satırı periyodu */
+#define ETH_STATS_ALWAYS_MS  120000U        /* açılıştan sonra bu süre boyunca her periyotta yaz */
 
 /** @brief Sıfır kopyalı RX buffer'ı: pbuf_custom başlığı + 32 bayt hizalı veri. */
 typedef struct {
@@ -506,6 +508,35 @@ static void handle_errors(struct netif *netif)
 }
 
 /**
+ * @brief Teşhis için Ethernet sayaçlarını periyodik olarak loglar.
+ *        Açılıştan sonraki 2 dk her 5 sn'de, sonra yalnızca değişiklik olursa.
+ */
+static void stats_log(void)
+{
+    static TickType_t last;
+    static uint32_t last_rx, last_tx;
+    const TickType_t now = xTaskGetTickCount();
+    eth_diag_t d;
+
+    if ((now - last) < pdMS_TO_TICKS(ETH_STATS_PERIOD_MS)) {
+        return;
+    }
+    last = now;
+    ethernetif_diag(&d);
+    if (now > pdMS_TO_TICKS(ETH_STATS_ALWAYS_MS) && d.rx_frames == last_rx && d.tx_frames == last_tx) {
+        return;
+    }
+    last_rx = d.rx_frames;
+    last_tx = d.tx_frames;
+    log_printf("eth: rx %lu tx %lu txTO %lu txErr %lu havuz %lu tükenme %lu dmaErr %lu | "
+               "DMACSR %08lX DMADSR %08lX MMC rxU %lu txG %lu",
+               (unsigned long)d.rx_frames, (unsigned long)d.tx_frames, (unsigned long)d.tx_timeouts,
+               (unsigned long)d.tx_errors, (unsigned long)d.rx_pool_free, (unsigned long)d.rx_alloc_fail,
+               (unsigned long)d.dma_errors, (unsigned long)d.dmacsr, (unsigned long)d.dmadsr,
+               (unsigned long)d.mmc_rx_unicast, (unsigned long)d.mmc_tx_good);
+}
+
+/**
  * @brief EthIf task gövdesi: RX semaforunu bekler (en fazla 100 ms; kesme
  *        kaçsa da alım yoklanır), hataları işler, link'i yoklar.
  */
@@ -520,6 +551,7 @@ static void ethif_task(void *arg)
         if (s_link.up) {
             rx_drain(netif);
         }
+        stats_log();
         if ((xTaskGetTickCount() - last_poll) >= pdMS_TO_TICKS(ETH_LINK_POLL_MS)) {
             last_poll = xTaskGetTickCount();
             link_poll(netif);
