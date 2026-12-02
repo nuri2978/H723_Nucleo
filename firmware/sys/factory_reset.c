@@ -56,6 +56,6 @@ void factory_reset_apply(void)
 {
     (void)storage_delete("cfg/net.json");
     userdb_factory_reset();
-    log_printf("Fabrika ayarları yüklendi (ağ: 192.168.1.50, kullanıcı: admin/admin123)");
+    log_printf("Fabrika ayarları yüklendi (ağ: 192.168.10.50, kullanıcı: admin/admin123)");
     HAL_GPIO_WritePin(LED2_PORT, LED2_PIN, GPIO_PIN_RESET);
 }

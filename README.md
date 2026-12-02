@@ -14,7 +14,7 @@ WebAssembly'ye derlenen script'leri (WAMR) kart üzerinde çalıştırır.
 - B1 butonu ile fabrika ayarlarına dönüş
 
 Varsayılan giriş: **`admin` / `admin123`** (ilk girişten sonra değiştirin).
-Varsayılan adres: **`http://192.168.1.50/`**
+Varsayılan adres: **`http://192.168.10.50/`**
 
 ---
 

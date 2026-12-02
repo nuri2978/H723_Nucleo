@@ -52,7 +52,7 @@ typedef struct {
     bool       rollback_pending;
 } net_status_t;
 
-/** @brief Fabrika ağ ayarlarını doldurur (statik 192.168.1.50/24, h723). */
+/** @brief Fabrika ağ ayarlarını doldurur (statik 192.168.10.50/24, h723). */
 void net_config_defaults(net_config_t *cfg);
 
 /**

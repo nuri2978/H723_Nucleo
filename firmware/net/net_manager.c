@@ -62,10 +62,10 @@ void net_config_defaults(net_config_t *cfg)
 {
     memset(cfg, 0, sizeof *cfg);
     cfg->mode = NET_MODE_STATIC;
-    cfg->ip   = PP_HTONL(LWIP_MAKEU32(192, 168, 1, 50));
+    cfg->ip   = PP_HTONL(LWIP_MAKEU32(192, 168, 10, 50));
     cfg->mask = PP_HTONL(LWIP_MAKEU32(255, 255, 255, 0));
-    cfg->gw   = PP_HTONL(LWIP_MAKEU32(192, 168, 1, 1));
-    cfg->dns  = PP_HTONL(LWIP_MAKEU32(192, 168, 1, 1));
+    cfg->gw   = PP_HTONL(LWIP_MAKEU32(192, 168, 10, 1));
+    cfg->dns  = PP_HTONL(LWIP_MAKEU32(192, 168, 10, 1));
     strcpy(cfg->host, "h723");
 }
 
