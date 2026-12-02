@@ -59,4 +59,7 @@ void console_exec(const char *cmdline);
 /** @brief Oturumun yetkisi var mı? Yoksa "Yetki yok" yazar. */
 bool console_require(perm_mask_t perm);
 
+/** @brief Uygulama alanını siler, sonucu loglar ve yazar (yetki/onay çağıranda). */
+void console_app_erase(void);
+
 #endif /* CONSOLE_H */

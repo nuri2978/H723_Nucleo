@@ -25,7 +25,8 @@
 #define USERS_MAGIC      0x31525355UL       /* "USR1" */
 #define SALT_LEN         16U
 #define HASH_LEN         32U
-#define ROLES_JSON_MAX   512U
+#define ROLES_JSON_MAX   1024U
+#define ROLES_VERSION    2           /* 2: ayrıntılı yetkiler (fw_*, monitor, settings...) */
 
 #define DEFAULT_ADMIN_USER "admin"
 #define DEFAULT_ADMIN_PASS "admin123"
@@ -50,8 +51,11 @@ typedef struct {
 static const char *const k_role_names[ROLE_COUNT] = { "admin", "operator", "viewer" };
 static const perm_mask_t k_default_perms[ROLE_COUNT] = {
     PERM_ALL,
-    PERM_DASH | PERM_SCRIPT_VIEW | PERM_SCRIPT_EDIT | PERM_SCRIPT_RUN,
-    PERM_DASH | PERM_SCRIPT_VIEW,
+    /* operator: script'ler, izleme, ayarlar, uygulamayı başlatma, yeniden başlatma */
+    PERM_DASH | PERM_SCRIPT_VIEW | PERM_SCRIPT_EDIT | PERM_SCRIPT_RUN | PERM_MONITOR |
+        PERM_SETTINGS | PERM_FW_START | PERM_REBOOT,
+    /* viewer: yalnızca görüntüleme */
+    PERM_DASH | PERM_SCRIPT_VIEW | PERM_MONITOR,
 };
 
 static SemaphoreHandle_t s_mutex;
@@ -180,6 +184,7 @@ static app_err_t save_roles(void)
 
     jw_init(&w, buf_sink, &sink);
     jw_obj_begin(&w);
+    jw_kv_int(&w, "v", ROLES_VERSION);
     for (unsigned r = 0; r < ROLE_COUNT; r++) {
         jw_key(&w, k_role_names[r]);
         jw_arr_begin(&w);
@@ -200,6 +205,7 @@ static void load_roles(void)
 {
     static char buf[ROLES_JSON_MAX];
     json_doc_t doc;
+    int32_t version = 1;
     int len;
 
     memcpy(s_role_perms, k_default_perms, sizeof s_role_perms);
@@ -211,6 +217,7 @@ static void load_roles(void)
     if (!json_parse(&doc, buf, (size_t)len)) {
         return;
     }
+    (void)json_get_int(&doc, 0, "v", &version);
     for (unsigned r = 1; r < ROLE_COUNT; r++) {       /* admin her zaman tümü */
         int arr = json_obj_get(&doc, 0, k_role_names[r]);
         perm_mask_t m = 0;
@@ -222,6 +229,17 @@ static void load_roles(void)
             char *s;
             if (json_tok_str(&doc, i, &s, NULL)) {
                 m |= perm_from_name(s);
+                if (version < ROLES_VERSION && strcmp(s, "firmware") == 0) {
+                    m |= PERM_FW_ANY;           /* eski tek yetki: güncelle/başlat/sil */
+                }
+            }
+        }
+        if (version < ROLES_VERSION) {
+            /* Eski kayıt (6 yetki): yeni ayrıntılı yetkiler rolün varsayılanından
+             * gelir; eski "users" yetkisi sistem yönetimini de kapsıyordu. */
+            m |= k_default_perms[r] & (perm_mask_t)~(PERM_DASH | PERM_SCRIPT_ANY | PERM_USERS);
+            if ((m & PERM_USERS) != 0U) {
+                m |= PERM_SETTINGS | PERM_REBOOT | PERM_FACTORY;
             }
         }
         s_role_perms[r] = m;
@@ -503,6 +521,9 @@ perm_mask_t userdb_role_perms(const char *role)
         lock();
         m = s_role_perms[r];
         unlock();
+    }
+    if ((m & (PERM_SCRIPT_EDIT | PERM_SCRIPT_RUN)) != 0U) {
+        m |= PERM_SCRIPT_VIEW;          /* listeyi görmeden yazılamaz/çalıştırılamaz */
     }
     return m;
 }

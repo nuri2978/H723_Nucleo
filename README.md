@@ -5,10 +5,10 @@ yazar ve 30 sn geri sayar. Bu sürede UART'tan bir tuşa basılmazsa flash'taki
 **ana uygulamayı** (ayrı bir firmware) başlatır. Tuşa basılırsa kullanıcı girişi
 ister ve BIOS tarzı bir menü açar. Menüden şunlar yapılır:
 
-- **Uygulama:** durumunu görme (sürüm, boyut, CRC), başlatma, **YMODEM ile güncelleme**, silme.
-- **Script'ler:** Lua 5.4 script'leri yazma (tam ekran editör), YMODEM ile yükleme, çalıştırma ve çıktıyı canlı izleme.
+- **Uygulama:** durumunu görme (sürüm, boyut, CRC), başlatma, **YMODEM ile güncelleme**, silme (yetkili kullanıcı + şifre onayı).
+- **Script'ler:** Lua 5.4 script'leri yazma (tam ekran editör), YMODEM ile yükleme, çalıştırma ve çıktıyı canlı izleme. Kartta uygulama yoksa **autorun** script'i açılışta çalışır.
 - **Görevler, Günlük, Pinler:** FreeRTOS görevleri, sistem günlüğü ve pin haritası, hepsi canlı.
-- **Kullanıcılar:** rollere dayalı yetki (admin / operator / viewer), PBKDF2 ile saklanan şifreler.
+- **Kullanıcılar:** 13 ayrı yetkiyle rol tabanlı erişim (admin / operator / viewer), PBKDF2 ile saklanan şifreler. Yetkisi olmayan sekme ve öğeler hiç gösterilmez.
 - **Sistem:** saat, heartbeat LED, yeniden başlatma, fabrika ayarları, komut satırı (CLI).
 
 Bootloader'ın kendisi FreeRTOS üzerinde çalışır. Yönetim yalnızca bir UART
@@ -93,7 +93,8 @@ Reset
  │      (bootloader önceki açılışta bıraktı; hiçbir çevre birimi başlatılmadan)
  ▼
 Bootloader açılır: saat, konsol, depolama, kullanıcılar, Lua motoru, log satırları
- ├─ Uygulama geçersiz ya da "STAY" isteği var ─▶ geri sayım yok, menüde kalınır
+ ├─ Uygulama geçersiz ─▶ autorun script'i (varsa) çalışır; geri sayım yok, menüde kalınır
+ ├─ "STAY" isteği var ─▶ geri sayım yok, menüde kalınır
  ▼
 "Bootloader menüsü için bir tuşa basın... 30 sn"
  ├─ tuşa basılmadı ─▶ "JUMP" isteği yazılır, reset ─▶ uygulama
@@ -108,6 +109,7 @@ BIOS menüsü
 - İstek kelimesi, sistem reset'inde içeriği korunan RAM'de durur (H7: SRAM4 `0x38000000`) ve ters kopyasıyla doğrulanır. Güç kesilince kaybolur; o durumda normal açılış olur.
 - Uygulama bootloader'a dönmek isterse `BOOT_REQ_STAY` yazıp reset atar (örnek uygulamada `b` tuşu). Bu durumda geri sayım yapılmaz.
 - Oturum kapatılırsa (ya da 30 dk işlem yapılmazsa) giriş ekranına dönülür. 60 sn sonra geri sayım yeniden başlar; kart gözetimsiz kalsa da uygulama açılır.
+- **Autorun:** script'lerden biri autorun olarak işaretlenebilir. Yalnızca kartta geçerli bir uygulama **yoksa** açılışta çalışır; uygulama yüklenince kendiliğinden devre dışı kalır (işaret korunur, uygulama silinirse yeniden etkinleşir). Önceki açılış hatayla bittiyse (crash kaydı) autorun atlanır.
 - Açılışta kullanıcı butonu 5 sn basılı tutulursa kullanıcılar fabrika ayarına döner (`admin` / `admin123`). Script'ler ve uygulama korunur.
 
 ## 5. Menü
@@ -137,13 +139,13 @@ etmez.
 | Sekme | İçerik |
 |---|---|
 | Ana | Bootloader sürümü, işlemci ve saat, uygulama durumu, CPU yükü, sıcaklık, heap, çalışma süresi, reset nedeni, saat, çalışan script |
-| Uygulama | Durum, sürüm, boyut/CRC; başlat, YMODEM ile güncelle, sil (`firmware` yetkisi) |
-| Script | Script listesi; Enter: çalıştır/durdur, düzenle, görüntüle, YMODEM ile güncelle, açıklama, sil. Yeni script yaz, .lua yükle, çalışan script'i izle, çıktı geçmişi |
+| Uygulama | Durum, sürüm, boyut/CRC; başlat, YMODEM ile güncelle, sil (her biri ayrı yetki; silmede şifre yeniden sorulur) |
+| Script | Script listesi ve autorun durumu; Enter: çalıştır/durdur, düzenle, görüntüle, YMODEM ile güncelle, açıklama, autorun aç/kapat, sil. Yeni script yaz, .lua yükle, çalışan script'i izle, çıktı geçmişi |
 | Görevler | FreeRTOS görevleri: durum, öncelik, boş stack, CPU% çubuğu (canlı) |
 | Günlük | Sistem log satırları (canlı). Menü açıkken log satırları ekrana basılmaz, burada görünür |
 | Pinler | Tüm portların sahiplik haritası (serbest / script / sistem / kilitli) |
-| Kullanıcı | Kullanıcı ekle/sil, rol ve şifre değiştir, operator/viewer yetkileri, kendi şifren |
-| Sistem | Tarih/saat, heartbeat LED, yeniden başlat, fabrika ayarları, komut satırı, oturumu kapat |
+| Kullanıcı | Kullanıcı ekle/sil, rol ve şifre değiştir, operator/viewer yetkileri |
+| Sistem | Tarih/saat, heartbeat LED, yeniden başlat, fabrika ayarları, komut satırı; şifremi değiştir ve oturumu kapat (herkes) |
 
 Script çalıştırıldığında çıktısı menünün içinde canlı akar: **Ctrl+C / S** durdurur,
 **Esc / Q** geri döner (script arka planda sürer; Script > Çalışan script'i izle).
@@ -159,7 +161,7 @@ Ctrl+G satıra git; Esc çık. Kod yapıştırılabilir (en fazla 16 KB).
 | Komut | Açıklama |
 |---|---|
 | `app [info\|start\|update\|erase] [-y]` | Uygulama durumu / başlat / YMODEM ile güncelle / sil |
-| `script list\|show\|new\|edit\|upload\|desc\|del\|run\|follow\|stop\|status\|log` | Script yönetimi |
+| `script list\|show\|new\|edit\|upload\|desc\|autorun\|del\|run\|follow\|stop\|status\|log` | Script yönetimi (`script autorun <ad> on\|off`) |
 | `user list\|add\|del\|role\|passwd`, `roles` | Kullanıcı ve rol yönetimi |
 | `sysinfo`, `tasks`, `syslog`, `pins` | Tanılama |
 | `date [YYYY-MM-DD HH:MM]`, `heartbeat stop\|start` | Ayarlar |
@@ -167,14 +169,33 @@ Ctrl+G satıra git; Esc çık. Kod yapıştırılabilir (en fazla 16 KB).
 
 ### Yetkiler
 
-| Yetki | Ne sağlar |
-|---|---|
-| `dash` | Sistem bilgisi, görevler, günlük |
-| `script_view` / `script_edit` / `script_run` | Script görme / yazma-silme / çalıştırma |
-| `users` | Kullanıcı yönetimi, saat, yeniden başlatma, fabrika ayarları |
-| `firmware` | Uygulamayı başlatma, güncelleme, silme |
+Her rolün yetkileri **Kullanıcı > Rol yetkileri** ekranında tek tek işaretlenir
+(CLI: `roles`). **Yetkisi olmayan sekmeler ve menü öğeleri hiç gösterilmez**;
+örneğin `fw_erase` yetkisi olmayan kullanıcı "Uygulamayı sil" satırını görmez.
+CLI komutları da aynı yetkileri denetler.
 
-`admin` tüm yetkilere sahiptir. `operator` ve `viewer` yetkileri menüden işaretlenir.
+| Yetki | Ne sağlar | Görünen yer | operator | viewer |
+|---|---|---|:-:|:-:|
+| `dash` | Sistem bilgisi | Ana sekmesi | ✓ | ✓ |
+| `script_view` | Script listesi, kodu görüntüleme | Script sekmesi | ✓ | ✓ |
+| `script_edit` | Script yazma, yükleme, açıklama, autorun, silme | Script sekmesi | ✓ | |
+| `script_run` | Script çalıştırma / durdurma | Script sekmesi | ✓ | |
+| `users` | Kullanıcı ekleme/silme, rol ve şifre, rol yetkileri | Kullanıcı sekmesi | | |
+| `fw_update` | Uygulamayı YMODEM ile güncelleme | Uygulama sekmesi | | |
+| `fw_start` | Uygulamayı başlatma | Uygulama sekmesi | ✓ | |
+| `fw_erase` | Uygulamayı silme (şifre yeniden sorulur) | Uygulama sekmesi | | |
+| `monitor` | Görevler, günlük, pin haritası | Görevler, Günlük, Pinler | ✓ | ✓ |
+| `settings` | Tarih/saat, heartbeat LED | Sistem > Ayarlar | ✓ | |
+| `reboot` | Yeniden başlatma | Sistem > Bakım | ✓ | |
+| `factory` | Fabrika ayarları | Sistem > Bakım | | |
+| `cli` | Komut satırı | Sistem > Oturum | | |
+
+- `admin` her zaman tüm yetkilere sahiptir; değiştirilemez.
+- `script_edit` ya da `script_run` verilen role `script_view` kendiliğinden eklenir.
+- Uygulama sekmesi `fw_update`, `fw_start` ya da `fw_erase` yetkilerinden biri varsa görünür.
+- "Şifremi değiştir" ve "Oturumu kapat" herkese açıktır (Sistem sekmesi).
+- **Uygulama silme** iki aşamalıdır: onay kutusu, ardından kullanıcının kendi şifresi. Başarılı ve başarısız denemeler günlüğe kullanıcı adıyla yazılır. Silindikten sonraki açılışta geri sayım yapılmaz ve autorun script'i (varsa) çalışır.
+- Eski sürümden gelen rol kayıtları ilk açılışta yeni yetkilere dönüştürülür (eski `firmware` / `users` yetkileri karşılıklarına açılır).
 
 ## 6. Uygulama güncelleme (YMODEM)
 
@@ -226,8 +247,11 @@ bare-metal olabilir). Bootloader'ın onu tanıması için üç şey gerekir. Ör
 Script'ler **Lua 5.4** ile menüdeki tam ekran editörde yazılır (ya da `.lua`
 dosyası YMODEM ile yüklenir). Ayrı bir derleme adımı yoktur. **Ctrl+S** kaydedip
 sözdizimini denetler (hata varsa o satıra gider), **Ctrl+R** kaydedip çalıştırır.
-`print` çıktıları ve hatalar menünün içinde canlı görünür. Script'ler yalnızca
-elle (menüden ya da `script run`) çalıştırılır; açılışta kendiliğinden çalışmaz.
+`print` çıktıları ve hatalar menünün içinde canlı görünür. Script'ler elle
+(menüden ya da `script run`) çalıştırılır. Bir script **autorun** olarak
+işaretlenirse (Script > script > Autorun: aç, ya da `script autorun <ad> on`)
+yalnızca **kartta uygulama yokken** açılışta kendiliğinden başlar. Aynı anda tek
+autorun script'i olabilir; yenisi işaretlenince eskisinin işareti kalkar.
 
 ```lua
 -- LD2 (sarı LED) 500 ms'de bir yanıp söner

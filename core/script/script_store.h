@@ -25,7 +25,7 @@ typedef struct {
     int32_t  id;
     char     name[SCRIPT_NAME_MAX + 1];
     char     desc[SCRIPT_DESC_BYTES + 1];
-    bool     autorun;       /* kullanılmıyor (kayıt biçimi uyumu); script'ler yalnızca elle çalışır */
+    bool     autorun;
     uint32_t src_size;      /* kaynak kod boyutu (bayt) */
     uint32_t updated;       /* unix, 0 = bilinmiyor */
 } script_meta_t;
@@ -51,12 +51,15 @@ bool script_store_get(int32_t id, script_meta_t *meta);
 /** @brief Ada göre id bulur. */
 bool script_store_find_by_name(const char *name, int32_t *id);
 
+/** @brief Autorun işaretli script'i bulur. */
+bool script_store_find_autorun(int32_t *id);
+
 /**
  * @brief Yeni script oluşturur (id < 0) veya günceller.
- *        Ad kuralı ^[a-zA-Z0-9_-]{1,24}$ ve benzersizlik.
+ *        Ad kuralı ^[a-zA-Z0-9_-]{1,24}$ ve benzersizlik; autorun tekildir.
  */
 app_err_t script_store_save(int32_t id, const char *name, const char *desc,
-                            const char *src, size_t src_len, int32_t *out_id);
+                            const char *src, size_t src_len, bool autorun, int32_t *out_id);
 
 /** @brief Script'i ve tüm dosyalarını siler. */
 app_err_t script_store_delete(int32_t id);

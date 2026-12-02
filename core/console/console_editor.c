@@ -344,7 +344,7 @@ static bool save(editor_t *e)
         return false;
     }
     err = script_store_save(e->is_new ? -1 : e->meta.id, e->meta.name, e->meta.desc, e->buf, e->len,
-                            &out_id);
+                            e->meta.autorun, &out_id);
     if (!app_ok(err)) {
         set_status(e, true, err.msg);
         return false;

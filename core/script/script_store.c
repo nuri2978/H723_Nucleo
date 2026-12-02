@@ -140,17 +140,17 @@ bool script_store_get(int32_t id, script_meta_t *meta)
 
 /** @brief Arama bağlamı. */
 typedef struct {
-    const char *name;
+    const char *name;       /* NULL ise autorun aranır */
     int32_t     id;
     bool        found;
 } find_ctx_t;
 
-/** @brief Ada göre eşleşmeyi arar. */
+/** @brief Ada ya da autorun bayrağına göre eşleşmeyi arar. */
 static bool find_cb(const script_meta_t *m, void *ctx)
 {
     find_ctx_t *f = ctx;
 
-    if (strcmp(m->name, f->name) == 0) {
+    if ((f->name != NULL && strcmp(m->name, f->name) == 0) || (f->name == NULL && m->autorun)) {
         f->id = m->id;
         f->found = true;
         return false;
@@ -168,6 +168,15 @@ bool script_store_find_by_name(const char *name, int32_t *id)
     return f.found;
 }
 
+/** @brief Autorun script'i bulur. */
+bool script_store_find_autorun(int32_t *id)
+{
+    find_ctx_t f = { NULL, 0, false };
+
+    script_store_foreach(find_cb, &f);
+    *id = f.id;
+    return f.found;
+}
 
 /** @brief Kaydetme ön kontrolü bağlamı. */
 typedef struct {
@@ -197,11 +206,24 @@ static bool save_scan_cb(const script_meta_t *m, void *ctx)
     return true;
 }
 
+/** @brief Diğer script'lerin autorun bayrağını kaldırır. */
+static bool clear_autorun_cb(const script_meta_t *m, void *ctx)
+{
+    const int32_t keep = *(const int32_t *)ctx;
+
+    if (m->autorun && m->id != keep) {
+        script_meta_t copy = *m;
+        copy.autorun = false;
+        (void)write_meta(&copy);
+    }
+    return true;
+}
+
 /**
- * @brief Kaydetme: doğrulama, önce kaynak sonra meta yazımı.
+ * @brief Kaydetme: doğrulama, autorun tekilliği, önce kaynak sonra meta yazımı.
  */
 app_err_t script_store_save(int32_t id, const char *name, const char *desc,
-                            const char *src, size_t src_len, int32_t *out_id)
+                            const char *src, size_t src_len, bool autorun, int32_t *out_id)
 {
     save_ctx_t scan = { name, id, 0, false, false, { 0 } };
     script_meta_t meta;
@@ -242,13 +264,16 @@ app_err_t script_store_save(int32_t id, const char *name, const char *desc,
     }
     strcpy(meta.name, name);
     strcpy(meta.desc, desc);
-    meta.autorun = false;               /* eski kayıtlarla uyum: artık kullanılmıyor */
+    meta.autorun = autorun;
     meta.src_size = (uint32_t)src_len;
     meta.updated = clock_now();
 
     make_key(key, meta.id, "src");
     if (storage_write(key, src, src_len) != STORAGE_OK || !write_meta(&meta)) {
         err = APP_ERR(507, "Depolama dolu veya yazma hatası");
+    } else if (autorun) {
+        /* Aynı anda tek autorun: diğerlerinin bayrağını kaldır. */
+        script_store_foreach(clear_autorun_cb, &meta.id);
     }
     xSemaphoreGive(s_mutex);
     *out_id = meta.id;

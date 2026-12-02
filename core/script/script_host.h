@@ -1,6 +1,6 @@
 /**
  * @file    script_host.h
- * @brief   Lua script motoru: ScriptTask, çalıştır/durdur.
+ * @brief   Lua script motoru: ScriptTask, çalıştır/durdur, autorun.
  *
  * - Web editörüne yazılan Lua kodu kartta doğrudan derlenip çalıştırılır.
  * - Script'ler ayrı "ScriptTask" içinde (öncelik tskIDLE_PRIORITY+1) çalışır;
@@ -40,5 +40,11 @@ void script_engine_stop(void);
 
 /** @brief Anlık durum. */
 void script_engine_status(script_status_t *st);
+
+/**
+ * @brief Autorun işaretli script'i başlatır (açılışta bir kez). Yalnızca
+ *        flash'ta geçerli bir uygulama yokken çağrılır (bkz. main.c).
+ */
+void script_engine_autorun(void);
 
 #endif /* SCRIPT_HOST_H */

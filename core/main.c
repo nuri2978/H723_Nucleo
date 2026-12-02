@@ -8,6 +8,10 @@
  *   2. Aksi halde bootloader açılır: saat, konsol, depolama, kullanıcılar,
  *      Lua script motoru ve konsol/menü.
  *   3. Konsol 30 sn içinde giriş olmazsa uygulamayı başlatır (bkz. console.c).
+ *
+ * Autorun: flash'ta geçerli bir uygulama YOKSA autorun işaretli script açılışta
+ * çalıştırılır (kart yalnızca bootloader + script ile çalışabilir). Uygulama
+ * yüklüyse autorun devre dışıdır; açılış uygulamaya bırakılır.
  */
 #include <stdbool.h>
 
@@ -50,6 +54,13 @@ static void app_init_task(void *arg)
     script_engine_init();
     console_start_task(s_stay || s_factory_reset);
     userdb_benchmark();
+    if (app_slot_check(NULL) == APP_VALID) {
+        log_printf("script: uygulama yüklü, autorun devre dışı");
+    } else if (crash_previous() != NULL) {
+        log_printf("script: önceki açılış hatayla bittiği için autorun atlandı");
+    } else {
+        script_engine_autorun();
+    }
     log_printf("init: hazır");
     vTaskDelete(NULL);
 }

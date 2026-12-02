@@ -412,8 +412,7 @@ static void cmd_date(int argc, char **argv)
     char now[20];
 
     if (argc == 3) {
-        if ((s_sess.perms & PERM_USERS) == 0U) {
-            console_printf("Saati yalnızca 'users' yetkisi olan ayarlayabilir\n");
+        if (!console_require(PERM_SETTINGS)) {
             return;
         }
         if (sscanf(argv[1], "%4u-%2u-%2u", &y, &mo, &d) != 3 || sscanf(argv[2], "%2u:%2u", &h, &mi) != 2 ||
@@ -566,22 +565,57 @@ static void app_update(void)
     }
 }
 
-/** @brief app [start|update|erase] [-y]: uygulama yönetimi. */
+/**
+ * @brief Oturumdaki kullanıcının şifresini yeniden sorar (geri alınamaz işlemler).
+ * @return Şifre doğruysa true
+ */
+static bool reauth(void)
+{
+    char pass[USER_PASS_MAX + 2];
+    user_info_t info;
+    bool ok;
+
+    console_printf("Şifreniz: ");
+    ok = console_read_line(pass, sizeof pass, true, 60000U) > 0 && userdb_verify(s_sess.user, pass, &info);
+    secure_zero(pass, sizeof pass);
+    if (!ok) {
+        log_printf("auth: '%s' uygulama silme için şifreyi doğrulayamadı", s_sess.user);
+        console_printf("Şifre hatalı, iptal edildi\n");
+    }
+    return ok;
+}
+
+/** @brief Uygulama alanını siler ve sonucu loglar. */
+void console_app_erase(void)
+{
+    const bool ok = (app_slot_erase() == 0);
+
+    log_printf("boot: uygulama %s ('%s')", ok ? "silindi" : "silinemedi", s_sess.user);
+    console_printf("%s\n", ok ? "Uygulama silindi. Bir sonraki açılışta autorun script'i (varsa) çalışır."
+                               : "Flash silinemedi");
+}
+
+/** @brief app [start|update|erase] [-y]: uygulama yönetimi (her işlem ayrı yetki). */
 static void cmd_app(int argc, char **argv)
 {
     if (argc == 1 || strcmp(argv[1], "info") == 0) {
-        app_info_print();
-    } else if (!console_require(PERM_FIRMWARE)) {
-        return;
+        if ((s_sess.perms & (PERM_FW_ANY | PERM_DASH)) != 0U || console_require(PERM_DASH)) {
+            app_info_print();
+        }
     } else if (strcmp(argv[1], "start") == 0) {
-        start_app();
+        if (console_require(PERM_FW_START)) {
+            start_app();
+        }
     } else if (strcmp(argv[1], "update") == 0) {
-        if (confirm(argc, argv, "Mevcut uygulama silinip yenisi yüklenecek. Emin misiniz?")) {
+        if (console_require(PERM_FW_UPDATE) &&
+            confirm(argc, argv, "Mevcut uygulama silinip yenisi yüklenecek. Emin misiniz?")) {
             app_update();
         }
     } else if (strcmp(argv[1], "erase") == 0) {
-        if (confirm(argc, argv, "Uygulama silinecek. Emin misiniz?")) {
-            console_printf("%s\n", app_slot_erase() == 0 ? "Uygulama silindi" : "Flash silinemedi");
+        /* Silme geri alınamaz: -y verilse de şifre yeniden sorulur. */
+        if (console_require(PERM_FW_ERASE) && confirm(argc, argv, "Uygulama silinecek. Emin misiniz?") &&
+            reauth()) {
+            console_app_erase();
         }
     } else {
         console_printf("Kullanım: app [info|start|update|erase] [-y]\n");
@@ -593,17 +627,17 @@ static void cmd_help(int argc, char **argv);
 static const console_cmd_t k_base_cmds[] = {
     { "help",      0,               "help                    bu liste",                 cmd_help },
     { "menu",      0,               "menu                    BIOS tarzı menüye dön",    cmd_menu },
-    { "syslog",    PERM_DASH,       "syslog                  son sistem log satırları", cmd_syslog },
+    { "syslog",    PERM_MONITOR,    "syslog                  son sistem log satırları", cmd_syslog },
     { "whoami",    0,               "whoami                  oturum bilgisi",           cmd_whoami },
     { "logout",    0,               "logout                  oturumu kapat",            cmd_logout },
     { "passwd",    0,               "passwd                  kendi şifreni değiştir",   cmd_passwd },
     { "sysinfo",   PERM_DASH,       "sysinfo                 sistem özeti",             cmd_sysinfo },
-    { "tasks",     PERM_DASH,       "tasks                   FreeRTOS task tablosu",    cmd_tasks },
+    { "tasks",     PERM_MONITOR,    "tasks                   FreeRTOS task tablosu",    cmd_tasks },
     { "date",      0,               "date [YYYY-MM-DD HH:MM] saati göster/ayarla",      cmd_date },
-    { "heartbeat", PERM_SCRIPT_RUN, "heartbeat stop|start    heartbeat LED'i",          cmd_heartbeat },
-    { "app",       PERM_DASH,       "app [info|start|update|erase]  uygulama",          cmd_app },
-    { "reboot",    PERM_USERS,      "reboot                  yeniden başlat",           cmd_reboot },
-    { "factory",   PERM_USERS,      "factory                 fabrika ayarları",         cmd_factory },
+    { "heartbeat", PERM_SETTINGS,   "heartbeat stop|start    heartbeat LED'i",          cmd_heartbeat },
+    { "app",       0,               "app [info|start|update|erase]  uygulama",          cmd_app },
+    { "reboot",    PERM_REBOOT,     "reboot                  yeniden başlat",           cmd_reboot },
+    { "factory",   PERM_FACTORY,    "factory                 fabrika ayarları",         cmd_factory },
 };
 
 /** @brief Komutu temel ve modül tablolarında arar. */
@@ -695,6 +729,10 @@ static void console_task(void *arg)
             if (console_menu_run() == MENU_EXIT_LOGOUT) {
                 console_logout();
                 console_printf("Oturum kapatıldı\n");
+                continue;
+            }
+            if ((s_sess.perms & PERM_CLI) == 0U) {
+                s_want_menu = true;     /* yetki yoksa komut satırı yok */
                 continue;
             }
             console_printf("Komut satırı. Menüye dönmek için 'menu', komutlar için 'help'.\n");

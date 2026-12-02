@@ -92,10 +92,10 @@ static char *load_src(const script_meta_t *m)
 }
 
 /**
- * @brief Script'i kaynak kodu değiştirmeden yeni açıklamayla kaydeder
+ * @brief Script'i kaynak kodu değiştirmeden yeni açıklama/autorun ile kaydeder
  *        (terminal komutu ve menü ortak kullanır).
  */
-app_err_t console_script_resave(const script_meta_t *m, const char *desc)
+app_err_t console_script_resave(const script_meta_t *m, const char *desc, bool autorun)
 {
     char *src = pvPortMalloc(m->src_size + 1U);
     size_t off = 0;
@@ -110,15 +110,15 @@ app_err_t console_script_resave(const script_meta_t *m, const char *desc)
            (n = script_store_read_src(m->id, off, src + off, m->src_size - off)) > 0) {
         off += (size_t)n;
     }
-    err = script_store_save(m->id, m->name, desc, src, off, &out_id);
+    err = script_store_save(m->id, m->name, desc, src, off, autorun, &out_id);
     vPortFree(src);
     return err;
 }
 
 /** @brief Meta değişikliğini kaydedip sonucu terminale yazar. */
-static void resave_meta(const script_meta_t *m, const char *desc)
+static void resave_meta(const script_meta_t *m, const char *desc, bool autorun)
 {
-    const app_err_t err = console_script_resave(m, desc);
+    const app_err_t err = console_script_resave(m, desc, autorun);
 
     console_printf("%s\n", app_ok(err) ? "Kaydedildi" : err.msg);
 }
@@ -379,13 +379,15 @@ static void script_upload(const char *name_arg)
         name_from_file(file.name, name, sizeof name);
     }
     meta.desc[0] = '\0';
+    meta.autorun = false;
     if (resolve_script(name, &id) && script_store_get(id, &meta)) {
         console_printf("\n'%s' mevcut, kodu güncelleniyor\n", name);
     } else {
         id = -1;
         meta.desc[0] = '\0';
+        meta.autorun = false;
     }
-    err = script_store_save(id, name, meta.desc, y.buf, y.size, &out_id);
+    err = script_store_save(id, name, meta.desc, y.buf, y.size, meta.autorun, &out_id);
     vPortFree(y.buf);
     if (app_ok(err)) {
         console_printf("\n'%s' kaydedildi (#%ld, %lu bayt). Çalıştırmak için: script run %s\n", name,
@@ -406,8 +408,8 @@ static bool list_cb(const script_meta_t *m, void *ctx)
     char updated[20];
 
     clock_format(m->updated, updated, sizeof updated);
-    console_printf("%3ld  %-20s %6lu B  %-16s %s%s\n", (long)m->id, m->name, (unsigned long)m->src_size,
-                   updated, (st->running && st->id == m->id) ? "[çalışıyor] " : "", m->desc);
+    console_printf("%3ld  %-20s %6lu B  %-16s %s%s%s\n", (long)m->id, m->name, (unsigned long)m->src_size,
+                   updated, m->autorun ? "[autorun] " : "", (st->running && st->id == m->id) ? "[çalışıyor] " : "", m->desc);
     return true;
 }
 
@@ -486,7 +488,7 @@ static void script_write(const char *arg, bool is_new)
     if (src == NULL) {
         return;
     }
-    err = script_store_save(m.id, m.name, m.desc, src, len, &out_id);
+    err = script_store_save(m.id, m.name, m.desc, src, len, m.autorun, &out_id);
     vPortFree(src);
     if (app_ok(err)) {
         console_printf("Kaydedildi (#%ld). Çalıştırmak için: script run %s\n", (long)out_id, m.name);
@@ -574,6 +576,7 @@ static void script_usage(void)
         "script edit <ad>            kodu baştan gir",
         "script upload [ad]          .lua dosyasını YMODEM ile yükle",
         "script desc <ad> <metin>    açıklama",
+        "script autorun <ad> on|off  uygulama yokken açılışta çalıştır",
         "script del <ad>             sil",
         "script run <ad>             çalıştır ve çıktıyı canlı izle",
         "script follow               çalışan script'in çıktısını izle",
@@ -612,7 +615,12 @@ static void cmd_script(int argc, char **argv)
         char desc[SCRIPT_DESC_BYTES + 1];
         if (console_require(PERM_SCRIPT_EDIT) && get_script(arg, &m)) {
             join_args(argc, argv, 3, desc, sizeof desc);
-            resave_meta(&m, desc);
+            resave_meta(&m, desc, m.autorun);
+        }
+    } else if (strcmp(sub, "autorun") == 0 && argc == 4 &&
+               (strcmp(argv[3], "on") == 0 || strcmp(argv[3], "off") == 0)) {
+        if (console_require(PERM_SCRIPT_EDIT) && get_script(arg, &m)) {
+            resave_meta(&m, m.desc, strcmp(argv[3], "on") == 0);
         }
     } else if (strcmp(sub, "del") == 0 && arg != NULL) {
         if (console_require(PERM_SCRIPT_EDIT)) {
@@ -785,17 +793,11 @@ static void cmd_roles(int argc, char **argv)
         console_printf("Kullanım: roles | roles set <operator|viewer> <yetki,yetki|->\n");
         return;
     }
-    console_printf("%-10s", "ROL");
-    for (unsigned p = 0; p < PERM_COUNT; p++) {
-        console_printf(" %-11s", perm_name(p));
-    }
-    console_printf("\n");
     for (unsigned r = 0; r < ROLE_COUNT; r++) {
-        console_printf("%-10s", userdb_role_name(r));
+        console_printf("%s:\n", userdb_role_name(r));
         for (unsigned p = 0; p < PERM_COUNT; p++) {
-            console_printf(" %-11s", (perms[r] & (1U << p)) != 0U ? "  x" : "  -");
+            console_printf("  [%c] %-12s %s\n", (perms[r] & (1U << p)) != 0U ? 'x' : ' ', perm_name(p), perm_desc(p));
         }
-        console_printf("\n");
     }
 }
 
@@ -833,7 +835,7 @@ static void cmd_pins(int argc, char **argv)
 
 const console_cmd_t g_console_ext[] = {
     { "script", PERM_SCRIPT_VIEW, "script ...              script yönetimi ('script' ile ayrıntı)", cmd_script },
-    { "pins",   PERM_SCRIPT_VIEW, "pins                    pin haritası (serbest/kilitli/kullanımda)", cmd_pins },
+    { "pins",   PERM_MONITOR,     "pins                    pin haritası (serbest/kilitli/kullanımda)", cmd_pins },
     { "user",   PERM_USERS,       "user ...                kullanıcı yönetimi ('user' ile ayrıntı)", cmd_user },
     { "roles",  PERM_USERS,       "roles [set <rol> <yetkiler>] rol yetkileri", cmd_roles },
 };

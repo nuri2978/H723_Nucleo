@@ -1,6 +1,6 @@
 /**
  * @file    script_host.c
- * @brief   Lua script motoru: ScriptTask, çalıştır/durdur.
+ * @brief   Lua script motoru: ScriptTask, çalıştır/durdur, autorun.
  *
  * Script'in kaynak kodu flash'tan parça parça okunarak doğrudan derlenir
  * (kartta ayrı bir derleme adımı yoktur). Sözdizimi hatası çalıştırma isteğine
@@ -302,4 +302,17 @@ void script_engine_status(script_status_t *st)
     strcpy(st->name, s_st.name);
     st->elapsed_s = s_st.running ? (xTaskGetTickCount() - s_st.start) / configTICK_RATE_HZ : 0U;
     xSemaphoreGive(s_lock);
+}
+
+/** @brief Autorun script'ini başlatır. */
+void script_engine_autorun(void)
+{
+    int32_t id;
+    app_err_t err;
+
+    if (!script_store_find_autorun(&id)) {
+        return;
+    }
+    err = script_engine_run(id);
+    log_printf("script: autorun #%ld %s", (long)id, app_ok(err) ? "başlatıldı" : err.msg);
 }

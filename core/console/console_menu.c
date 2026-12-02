@@ -12,6 +12,9 @@
  *   22     durum mesajı
  *   23     tuş yardımı
  *
+ * Yetki: kullanıcının yetkisi olmayan sekmeler ve öğeler hiç gösterilmez
+ * (tab_t.perm ve sayfa oluşturucularındaki has() denetimleri).
+ *
  * Tüm sayfalar canlıdır: her sekmenin kendi yenileme aralığı vardır ve sayfa
  * her turda yeniden oluşturulur; satır önbelleği sayesinde terminale yalnızca
  * değişen satırlar gönderilir. Script çıktısı da menünün içinde canlı izlenir.
@@ -81,6 +84,7 @@ typedef struct {
     const char *help;           /* öğe yardımı yoksa gösterilen */
     uint32_t    refresh_ms;     /* canlı yenileme aralığı */
     bool        wide;           /* gövde tüm satırı kullanır (yardım sütunu yok) */
+    perm_mask_t perm;           /* bu yetkilerden biri yoksa sekme gizli (0: herkes) */
 } tab_t;
 
 static item_t      s_items[BODY_ROWS];
@@ -144,7 +148,13 @@ static void status_err(app_err_t err, const char *ok_msg)
     }
 }
 
-/** @brief Yetki yoksa mesaj kutusu gösterir. */
+/** @brief Oturumun yetkisi var mı (menü öğelerini gizlemek için)? */
+static bool has(perm_mask_t perm)
+{
+    return (console_perms() & perm) == perm;
+}
+
+/** @brief Yetki yoksa mesaj kutusu gösterir (gizli öğelere karşı ikinci denetim). */
 static bool need(perm_mask_t perm, const char *what)
 {
     char msg[96];
@@ -163,7 +173,11 @@ static bool need(perm_mask_t perm, const char *what)
 static void run_text(const char *title, const char *cmd)
 {
     ui_text_begin(title);
-    console_exec(cmd);
+    if (cmd != NULL) {
+        console_exec(cmd);
+    } else {
+        console_app_erase();            /* şifre menüde doğrulandı */
+    }
     ui_text_end();
     ui_clear();
 }
@@ -181,6 +195,31 @@ static void now_str(char *buf, size_t cap)
 /* ======================================================================== */
 /*  Ana sekmesi                                                               */
 /* ======================================================================== */
+
+/** @brief Autorun script'inin adını bulur. */
+static bool autorun_cb(const script_meta_t *m, void *ctx)
+{
+    if (m->autorun) {
+        snprintf((char *)ctx, SCRIPT_NAME_MAX + 1U, "%s", m->name);
+        return false;
+    }
+    return true;
+}
+
+/** @brief "Autorun: ad (etkin / devre dışı: uygulama yüklü)" satırı. */
+static void add_autorun_line(void)
+{
+    char name[SCRIPT_NAME_MAX + 1] = "";
+
+    (void)script_store_foreach(autorun_cb, name);
+    if (name[0] == '\0') {
+        add(IT_TEXT, NULL, 0, NULL, "  Autorun       " UI_DIM "yok");
+    } else if (app_slot_check(NULL) == APP_VALID) {
+        add(IT_TEXT, NULL, 0, NULL, "  Autorun       " UI_VALUE "%s" UI_DIM " (devre dışı: uygulama yüklü)", name);
+    } else {
+        add(IT_TEXT, NULL, 0, NULL, "  Autorun       " UI_VALUE "%s" UI_OK " (açılışta çalışır)", name);
+    }
+}
 
 /** @brief Script sayısını toplar. */
 static bool count_cb(const script_meta_t *m, void *ctx)
@@ -232,6 +271,7 @@ static void build_main(void)
         add(IT_TEXT, NULL, 0, NULL, "  Script        " UI_VALUE "boşta");
     }
     add(IT_TEXT, NULL, 0, NULL, "  Kayıtlı       " UI_VALUE "%u" UI_BASE " / %u script", count, SCRIPT_MAX_COUNT);
+    add_autorun_line();
     add(IT_TEXT, NULL, 0, NULL, "  Heartbeat LED " UI_VALUE "%s", heartbeat_is_enabled() ? "açık" : "kapalı");
 }
 
@@ -250,7 +290,7 @@ static void plain_screen(void)
 static void act_app_start(int32_t arg)
 {
     (void)arg;
-    if (!need(PERM_FIRMWARE, "firmware") ||
+    if (!need(PERM_FW_START, "fw_start") ||
         !ui_confirm("Uygulamayı başlat", "Çalışan script durdurulup uygulamaya geçilecek. Devam edilsin mi?")) {
         return;
     }
@@ -265,23 +305,39 @@ static void act_app_start(int32_t arg)
 static void act_app_update(int32_t arg)
 {
     (void)arg;
-    if (!need(PERM_FIRMWARE, "firmware") ||
+    if (!need(PERM_FW_UPDATE, "fw_update") ||
         !ui_confirm("Uygulama güncelle", "Mevcut uygulama silinip YMODEM ile yenisi yüklenecek. Devam edilsin mi?")) {
         return;
     }
     run_text("Uygulama güncelleme (YMODEM)", "app update -y");
 }
 
-/** @brief Uygulama alanını siler. */
+/**
+ * @brief Uygulama alanını siler: fw_erase yetkisi, onay ve şifrenin yeniden
+ *        girilmesi gerekir (geri alınamaz).
+ */
 static void act_app_erase(int32_t arg)
 {
+    char pass[USER_PASS_MAX + 2] = "";
+    user_info_t info;
+    bool ok;
+
     (void)arg;
-    if (!need(PERM_FIRMWARE, "firmware") ||
-        !ui_confirm("Uygulamayı sil", "Uygulama alanı tamamen silinecek. Devam edilsin mi?")) {
+    if (!need(PERM_FW_ERASE, "fw_erase") ||
+        !ui_confirm("Uygulamayı sil", "Uygulama alanı tamamen silinecek. Bu işlem geri alınamaz. Devam edilsin mi?")) {
         return;
     }
-    const bool ok = (app_slot_erase() == 0);
-    status(!ok, "%s", ok ? "Uygulama silindi" : "Flash silinemedi");
+    if (!ui_input("Uygulamayı sil", "Onay için şifreniz:", pass, sizeof pass, true)) {
+        return;
+    }
+    ok = userdb_verify(console_user(), pass, &info);
+    secure_zero(pass, sizeof pass);
+    if (!ok) {
+        log_printf("auth: '%s' uygulama silme için şifreyi doğrulayamadı", console_user());
+        ui_msg("Uygulamayı sil", "Şifre hatalı; işlem iptal edildi.");
+        return;
+    }
+    run_text("Uygulama siliniyor", NULL);
 }
 
 /** @brief Uygulama sayfası. */
@@ -304,14 +360,22 @@ static void build_app(void)
         (unsigned long)PORT_APP_BASE, (unsigned long)(PORT_APP_SIZE / 1024U));
     add(IT_TEXT, NULL, 0, NULL, "%s", "");
     add(IT_HEAD, NULL, 0, NULL, UI_HEAD "İşlemler");
-    add(IT_ACT, act_app_start, 0, "Bootloader'dan çıkıp uygulamaya geçer. Script durdurulur, pinler serbest kalır.",
-        "  Uygulamayı başlat");
-    add(IT_ACT, act_app_update, 0, "Önce alan silinir, sonra imzalı .bin YMODEM ile gönderilir "
-        "(Tera Term, ExtraPuTTY ya da tools/ymodem_send.py). CRC doğrulanır.",
-        "  YMODEM ile güncelle");
-    add(IT_ACT, act_app_erase, 0, "Uygulama alanını siler. Bootloader açılışta beklemez.", "  Uygulamayı sil");
+    if (has(PERM_FW_START)) {
+        add(IT_ACT, act_app_start, 0, "Bootloader'dan çıkıp uygulamaya geçer. Script durdurulur, pinler serbest kalır.",
+            "  Uygulamayı başlat");
+    }
+    if (has(PERM_FW_UPDATE)) {
+        add(IT_ACT, act_app_update, 0, "Önce alan silinir, sonra imzalı .bin YMODEM ile gönderilir "
+            "(Tera Term, ExtraPuTTY ya da tools/ymodem_send.py). CRC doğrulanır.",
+            "  YMODEM ile güncelle");
+    }
+    if (has(PERM_FW_ERASE)) {
+        add(IT_ACT, act_app_erase, 0, "Uygulama alanını siler (şifreniz yeniden sorulur). Sonraki açılışta "
+            "geri sayım olmaz, autorun script'i çalışır.", "  Uygulamayı sil");
+    }
     add(IT_TEXT, NULL, 0, NULL, "%s", "");
     add(IT_TEXT, NULL, 0, NULL, UI_DIM "  Açılışta 30 sn tuşa basılmazsa uygulama başlar.");
+    add(IT_TEXT, NULL, 0, NULL, UI_DIM "  Uygulama yokken autorun script'i çalışır.");
 }
 
 /* ======================================================================== */
@@ -388,8 +452,8 @@ static bool script_item_cb(const script_meta_t *m, void *ctx)
 
     snprintf(help, sizeof help, "%s%sEnter: düzenle, çalıştır, sil...",
              m->desc[0] != '\0' ? m->desc : "", m->desc[0] != '\0' ? "\n\n" : "");
-    add(IT_ACT, act_script, m->id, help, "  %-22s %6lu B  %s", m->name, (unsigned long)m->src_size,
-        running ? UI_OK "çalışıyor" UI_BASE : "");
+    add(IT_ACT, act_script, m->id, help, "  %-22s %6lu B  %s%s", m->name, (unsigned long)m->src_size,
+        m->autorun ? UI_VALUE "autorun " UI_BASE : "", running ? UI_OK "çalışıyor" UI_BASE : "");
     return true;
 }
 
@@ -553,10 +617,12 @@ static void act_script_log(int32_t arg)
 /** @brief Script işlemleri menüsü. */
 static void act_script(int32_t id)
 {
+    enum { A_RUN, A_EDIT, A_VIEW, A_UPLOAD, A_DESC, A_AUTORUN, A_DEL };
     script_meta_t m;
     script_status_t st;
     char title[48], cmd[48], desc[SCRIPT_DESC_BYTES + 1];
     const char *items[8];
+    int acts[8];
     int n = 0, sel;
 
     if (!script_store_get(id, &m)) {
@@ -565,52 +631,63 @@ static void act_script(int32_t id)
     }
     script_engine_status(&st);
     const bool running = st.running && st.id == id;
-    items[n++] = running ? "Durdur" : "Çalıştır (canlı çıktı)";
-    items[n++] = "Düzenle (editör)";
-    items[n++] = "Kodu görüntüle";
-    items[n++] = "YMODEM ile kodu güncelle";
-    items[n++] = "Açıklamayı değiştir";
-    items[n++] = "Sil";
+
+    /* Yalnızca yetkisi olan işlemler listelenir. */
+    if (has(PERM_SCRIPT_RUN)) {
+        items[n] = running ? "Durdur" : "Çalıştır (canlı çıktı)"; acts[n++] = A_RUN;
+    }
+    items[n] = has(PERM_SCRIPT_EDIT) ? "Düzenle (editör)" : "Editörde aç (salt okunur)"; acts[n++] = A_EDIT;
+    items[n] = "Kodu görüntüle"; acts[n++] = A_VIEW;
+    if (has(PERM_SCRIPT_EDIT)) {
+        items[n] = "YMODEM ile kodu güncelle"; acts[n++] = A_UPLOAD;
+        items[n] = "Açıklamayı değiştir";      acts[n++] = A_DESC;
+        items[n] = m.autorun ? "Autorun: kapat" : "Autorun: aç (uygulama yokken)"; acts[n++] = A_AUTORUN;
+        items[n] = "Sil";                       acts[n++] = A_DEL;
+    }
     snprintf(title, sizeof title, "Script: %s", m.name);
     sel = ui_popup(title, items, n, 0);
     ui_invalidate();
+    if (sel < 0) {
+        return;
+    }
 
-    switch (sel) {
-    case 0:
+    switch (acts[sel]) {
+    case A_RUN:
         if (running) {
             act_script_stop(0);
         } else if (need(PERM_SCRIPT_RUN, "script_run")) {
             run_script(id);
         }
         break;
-    case 1:
-        if (need(PERM_SCRIPT_VIEW, "script_view")) {
-            editor_run(&m, false);
-            ui_clear();
-        }
+    case A_EDIT:
+        editor_run(&m, false);
+        ui_clear();
         break;
-    case 2:
+    case A_VIEW:
         snprintf(cmd, sizeof cmd, "script show %ld", (long)id);
         run_text(m.name, cmd);
         break;
-    case 3:
-        if (need(PERM_SCRIPT_EDIT, "script_edit")) {
-            snprintf(cmd, sizeof cmd, "script upload %s", m.name);
-            run_text("YMODEM ile kod güncelleme", cmd);
+    case A_UPLOAD:
+        snprintf(cmd, sizeof cmd, "script upload %s", m.name);
+        run_text("YMODEM ile kod güncelleme", cmd);
+        break;
+    case A_DESC:
+        snprintf(desc, sizeof desc, "%s", m.desc);
+        if (ui_input("Açıklama", "Açıklama (en fazla 80 karakter):", desc, sizeof desc, false)) {
+            status_err(console_script_resave(&m, desc, m.autorun), "Açıklama kaydedildi");
         }
         break;
-    case 4:
-        if (need(PERM_SCRIPT_EDIT, "script_edit")) {
-            snprintf(desc, sizeof desc, "%s", m.desc);
-            if (ui_input("Açıklama", "Açıklama (en fazla 80 karakter):", desc, sizeof desc, false)) {
-                status_err(console_script_resave(&m, desc), "Açıklama kaydedildi");
-            }
-        }
+    case A_AUTORUN:
+        status_err(console_script_resave(&m, m.desc, !m.autorun),
+                   !m.autorun ? (app_slot_check(NULL) == APP_VALID
+                                     ? "Autorun açıldı (uygulama yüklü olduğu için şu an devre dışı)"
+                                     : "Autorun açıldı (açılışta bu script çalışır)")
+                              : "Autorun kapatıldı");
         break;
-    case 5:
+    case A_DEL:
         if (running) {
             ui_msg("Sil", "Çalışan script silinemez; önce durdurun.");
-        } else if (need(PERM_SCRIPT_EDIT, "script_edit")) {
+        } else {
             snprintf(desc, sizeof desc, "'%s' kalıcı olarak silinsin mi?", m.name);
             if (ui_confirm("Sil", desc)) {
                 status_err(script_store_delete(id), "Script silindi");
@@ -635,17 +712,21 @@ static void build_scripts(void)
         add(IT_TEXT, NULL, 0, NULL, UI_DIM "  (henüz script yok)");
     }
     (void)script_store_foreach(script_item_cb, &st);
-    add(IT_TEXT, NULL, 0, NULL, "%s", "");
+    add_autorun_line();
     add(IT_HEAD, NULL, 0, NULL, UI_HEAD "İşlemler");
-    add(IT_ACT, act_script_new, 0, "Yeni bir Lua script'i tam ekran editörde yazın.\n\n"
-        "^S kaydet, ^R kaydet ve çalıştır.", "  Yeni script yaz");
-    add(IT_ACT, act_script_upload, 0, "Bilgisayardaki .lua dosyasını YMODEM ile gönderin "
-        "(Tera Term: Dosya > Aktarım > YMODEM).", "  YMODEM ile .lua yükle");
+    if (has(PERM_SCRIPT_EDIT)) {
+        add(IT_ACT, act_script_new, 0, "Yeni bir Lua script'i tam ekran editörde yazın.\n\n"
+            "^S kaydet, ^R kaydet ve çalıştır.", "  Yeni script yaz");
+        add(IT_ACT, act_script_upload, 0, "Bilgisayardaki .lua dosyasını YMODEM ile gönderin "
+            "(Tera Term: Dosya > Aktarım > YMODEM).", "  YMODEM ile .lua yükle");
+    }
     if (st.running) {
         add(IT_ACT, act_script_follow, 0, "Çalışan script'in print çıktısını canlı izleyin.",
             "  Çalışan script'i izle (" UI_OK "%s" UI_BASE ", %lu sn)", st.name, (unsigned long)st.elapsed_s);
-        add(IT_ACT, act_script_stop, 0, "Çalışan script'i durdurur; pinleri serbest bırakılır.",
-            "  Çalışan script'i durdur");
+        if (has(PERM_SCRIPT_RUN)) {
+            add(IT_ACT, act_script_stop, 0, "Çalışan script'i durdurur; pinleri serbest bırakılır.",
+                "  Çalışan script'i durdur");
+        }
     }
     add(IT_ACT, act_script_log, 0, "Son script çıktılarını (print, hatalar) gösterir.", "  Çıktı geçmişi");
 }
@@ -767,18 +848,16 @@ static void act_user_add(int32_t arg)
 /** @brief Rol yetkilerini işaretli listeyle düzenler (arg: rol indeksi). */
 static void act_role_perms(int32_t r)
 {
-    static const char *const labels[PERM_COUNT] = {
-        "dash         gösterge / sistem bilgisi",
-        "script_view  script'leri görme",
-        "script_edit  script yazma / silme",
-        "script_run   script çalıştırma",
-        "users        kullanıcı ve sistem yönetimi",
-        "firmware     uygulama güncelle / başlat / sil",
-    };
+    static char text[PERM_COUNT][64];
+    static const char *labels[PERM_COUNT];
     perm_mask_t perms[ROLE_COUNT];
     uint32_t mask;
     char title[40];
 
+    for (unsigned i = 0; i < PERM_COUNT; i++) {
+        snprintf(text[i], sizeof text[i], "%-12s %s", perm_name(i), perm_desc(i));
+        labels[i] = text[i];
+    }
     for (unsigned i = 0; i < ROLE_COUNT; i++) {
         perms[i] = userdb_role_perms(userdb_role_name(i));
     }
@@ -817,14 +896,6 @@ static void build_users(void)
 {
     char last[20];
 
-    if ((console_perms() & PERM_USERS) == 0U) {
-        s_user_count = 0;
-        add(IT_HEAD, NULL, 0, NULL, UI_HEAD "Kullanıcılar");
-        add(IT_TEXT, NULL, 0, NULL, UI_DIM "  Kullanıcı yönetimi için 'users' yetkisi gerekir.");
-        add(IT_TEXT, NULL, 0, NULL, "%s", "");
-        add(IT_ACT, act_own_pass, 0, "Kendi şifrenizi değiştirin.", "  Şifremi değiştir");
-        return;
-    }
     s_user_count = userdb_list(s_users, USER_MAX_COUNT);
     add(IT_HEAD, NULL, 0, NULL, UI_HEAD "  Kullanıcı        Rol       Son giriş");   /* UTF-8: elle hizalı */
     for (size_t i = 0; i < s_user_count; i++) {
@@ -837,7 +908,6 @@ static void build_users(void)
     add(IT_ACT, act_role_perms, 1, "operator rolünün yetkilerini işaretleyin. admin her zaman tüm yetkilere sahiptir.",
         "  Rol yetkileri: operator");
     add(IT_ACT, act_role_perms, 2, "viewer rolünün yetkilerini işaretleyin.", "  Rol yetkileri: viewer");
-    add(IT_ACT, act_own_pass, 0, "Kendi şifrenizi değiştirin.", "  Şifremi değiştir");
 }
 
 /* ======================================================================== */
@@ -871,7 +941,7 @@ static void act_date(int32_t arg)
     char cmd[40];
 
     (void)arg;
-    if (!need(PERM_USERS, "users")) {
+    if (!need(PERM_SETTINGS, "settings")) {
         return;
     }
     if (clock_valid()) {
@@ -895,7 +965,7 @@ static void act_heartbeat(int32_t arg)
     const bool on = !heartbeat_is_enabled();
 
     (void)arg;
-    if (!need(PERM_SCRIPT_RUN, "script_run")) {
+    if (!need(PERM_SETTINGS, "settings")) {
         return;
     }
     if (heartbeat_set_enabled(on)) {
@@ -910,7 +980,7 @@ static void act_heartbeat(int32_t arg)
 static void act_reboot(int32_t arg)
 {
     (void)arg;
-    if (need(PERM_USERS, "users") && ui_confirm("Yeniden başlat", "Kart yeniden başlatılsın mı?")) {
+    if (need(PERM_REBOOT, "reboot") && ui_confirm("Yeniden başlat", "Kart yeniden başlatılsın mı?")) {
         ui_out(UI_RESET "\x1b[2J\x1b[H");
         ui_cursor(true);
         console_exec("reboot");
@@ -921,7 +991,7 @@ static void act_reboot(int32_t arg)
 static void act_factory(int32_t arg)
 {
     (void)arg;
-    if (need(PERM_USERS, "users") &&
+    if (need(PERM_FACTORY, "factory") &&
         ui_confirm("Fabrika ayarları", "Kullanıcılar ve rol yetkileri sıfırlanacak (admin/admin123). "
                                        "Script'ler korunur. Devam edilsin mi?")) {
         ui_out(UI_RESET "\x1b[2J\x1b[H");
@@ -931,27 +1001,38 @@ static void act_factory(int32_t arg)
     }
 }
 
-/** @brief Sistem sayfası. */
+/** @brief Sistem sayfası: yalnızca yetkisi olan bölümler gösterilir. */
 static void build_system(void)
 {
     char now[24];
 
-    now_str(now, sizeof now);
-    add(IT_HEAD, NULL, 0, NULL, UI_HEAD "Ayarlar");
-    add(IT_ACT, act_date, 0, "Ağ olmadığı için saat buradan ayarlanır. RTC sayesinde reset'te korunur.",
-        "  Tarih / saat                 " UI_VALUE "[%s]", now);
-    add(IT_ACT, act_heartbeat, 0, "Kart LED'i 1 Hz yanıp söner. Kapatınca pin script'lere açılır.",
-        "  Heartbeat LED                " UI_VALUE "[%s]", heartbeat_is_enabled() ? "Açık" : "Kapalı");
-    add(IT_TEXT, NULL, 0, NULL, "%s", "");
-    add(IT_HEAD, NULL, 0, NULL, UI_HEAD "Bakım");
-    add(IT_ACT, act_reboot, 0, "Kartı yeniden başlatır (geri sayımdan sonra uygulama açılır).",
-        "  Yeniden başlat");
-    add(IT_ACT, act_factory, 0, "Kullanıcıları ve rol yetkilerini sıfırlar; script'ler ve uygulama kalır.",
-        "  Fabrika ayarları");
-    add(IT_TEXT, NULL, 0, NULL, "%s", "");
+    if (has(PERM_SETTINGS)) {
+        now_str(now, sizeof now);
+        add(IT_HEAD, NULL, 0, NULL, UI_HEAD "Ayarlar");
+        add(IT_ACT, act_date, 0, "Ağ olmadığı için saat buradan ayarlanır. RTC sayesinde reset'te korunur.",
+            "  Tarih / saat                 " UI_VALUE "[%s]", now);
+        add(IT_ACT, act_heartbeat, 0, "Kart LED'i 1 Hz yanıp söner. Kapatınca pin script'lere açılır.",
+            "  Heartbeat LED                " UI_VALUE "[%s]", heartbeat_is_enabled() ? "Açık" : "Kapalı");
+        add(IT_TEXT, NULL, 0, NULL, "%s", "");
+    }
+    if (has(PERM_REBOOT) || has(PERM_FACTORY)) {
+        add(IT_HEAD, NULL, 0, NULL, UI_HEAD "Bakım");
+        if (has(PERM_REBOOT)) {
+            add(IT_ACT, act_reboot, 0, "Kartı yeniden başlatır (geri sayımdan sonra uygulama açılır).",
+                "  Yeniden başlat");
+        }
+        if (has(PERM_FACTORY)) {
+            add(IT_ACT, act_factory, 0, "Kullanıcıları ve rol yetkilerini sıfırlar; script'ler ve uygulama kalır.",
+                "  Fabrika ayarları");
+        }
+        add(IT_TEXT, NULL, 0, NULL, "%s", "");
+    }
     add(IT_HEAD, NULL, 0, NULL, UI_HEAD "Oturum");
-    add(IT_ACT, act_cli, 0, "Klasik komut satırına geçer. Menüye dönmek için 'menu' yazın.",
-        "  Komut satırına geç (CLI)");
+    add(IT_ACT, act_own_pass, 0, "Kendi şifrenizi değiştirin.", "  Şifremi değiştir");
+    if (has(PERM_CLI)) {
+        add(IT_ACT, act_cli, 0, "Klasik komut satırına geçer. Menüye dönmek için 'menu' yazın.",
+            "  Komut satırına geç (CLI)");
+    }
     add(IT_ACT, act_logout, 0, "Oturumu kapatır. Kimse giriş yapmazsa 60 sn sonra uygulama başlar.",
         "  Oturumu kapat");
 }
@@ -961,16 +1042,31 @@ static void build_system(void)
 /* ======================================================================== */
 
 static const tab_t k_tabs[] = {
-    { "Ana",          build_main,    "Sistem bilgisi canlı güncellenir.\n\n←→ ile sekmeler arasında gezinin.", 1000U, false },
-    { "Uygulama",     build_app,     "Ana yazılımın durumu, başlatma ve YMODEM ile güncelleme.", 1000U, false },
-    { "Script",       build_scripts, "Script'i seçip Enter'a basın.", 1000U, false },
-    { "Görevler",     build_tasks,   "", 1000U, true },
-    { "Günlük",       build_log,     "", 250U, true },
-    { "Pinler",       build_pins,    "Pinlerin anlık durumu.\n\nKilitli pinler port/<seri>/script_pins.h dosyasında.", 500U, false },
-    { "Kullanıcı",    build_users,   "Kullanıcı ve rol yönetimi.", 1000U, false },
-    { "Sistem",       build_system,  "Sistem ayarları, bakım ve oturum.", 1000U, false },
+    { "Ana",       build_main,    "Sistem bilgisi canlı güncellenir.\n\n←→ ile sekmeler arasında gezinin.", 1000U, false, PERM_DASH },
+    { "Uygulama",  build_app,     "Ana yazılımın durumu, başlatma ve YMODEM ile güncelleme.", 1000U, false, PERM_FW_ANY },
+    { "Script",    build_scripts, "Script'i seçip Enter'a basın.", 1000U, false, PERM_SCRIPT_VIEW },
+    { "Görevler",  build_tasks,   "", 1000U, true, PERM_MONITOR },
+    { "Günlük",    build_log,     "", 250U, true, PERM_MONITOR },
+    { "Pinler",    build_pins,    "Pinlerin anlık durumu.\n\nKilitli pinler port/<seri>/script_pins.h dosyasında.", 500U, false, PERM_MONITOR },
+    { "Kullanıcı", build_users,   "Kullanıcı ve rol yönetimi.", 1000U, false, PERM_USERS },
+    { "Sistem",    build_system,  "Ayarlar, bakım ve oturum.", 1000U, false, 0 },
 };
 #define TAB_COUNT (sizeof k_tabs / sizeof k_tabs[0])
+
+/** @brief Sekme bu oturumda görünür mü (yetkilerinden biri var mı)? */
+static bool tab_visible(unsigned i)
+{
+    return k_tabs[i].perm == 0U || (console_perms() & k_tabs[i].perm) != 0U;
+}
+
+/** @brief Görünür bir sonraki/önceki sekmeye geçer (Sistem her zaman görünür). */
+static void step_tab(int dir)
+{
+    do {
+        s_tab = (unsigned)((int)s_tab + dir + (int)TAB_COUNT) % TAB_COUNT;
+    } while (!tab_visible(s_tab));
+    s_sel = -1;
+}
 
 /** @brief Başlık, sekme ve sabit satırları çizer. */
 static void draw_frame(void)
@@ -990,8 +1086,10 @@ static void draw_frame(void)
 
     o = (size_t)snprintf(row, sizeof row, UI_BASE " ");
     for (unsigned i = 0; i < TAB_COUNT; i++) {
-        o += (size_t)snprintf(row + o, sizeof row - o, "%s %s " UI_BASE "%s", i == s_tab ? UI_SEL : UI_BRIGHT,
-                              k_tabs[i].name, (i + 1U < TAB_COUNT) ? " " : "");
+        if (tab_visible(i)) {
+            o += (size_t)snprintf(row + o, sizeof row - o, "%s %s " UI_BASE " ", i == s_tab ? UI_SEL : UI_BRIGHT,
+                                  k_tabs[i].name);
+        }
     }
     ui_row(2, ui_fit(fit, sizeof fit, row, UI_W));
 
@@ -1139,7 +1237,8 @@ menu_exit_t console_menu_run(void)
 
     log_set_quiet(true);                    /* log satırları ekranı bozmasın; geçmişte tutulur */
     s_exit = false;
-    s_tab = 0;
+    s_tab = TAB_COUNT - 1U;                 /* Sistem; ilk görünür sekmeye ilerle */
+    step_tab(1);
     s_sel = -1;
     s_status[0] = '\0';
     ui_cursor(false);
@@ -1173,12 +1272,10 @@ menu_exit_t console_menu_run(void)
         s_status[0] = '\0';
         switch (k) {
         case KEY_LEFT:
-            s_tab = (s_tab == 0U) ? TAB_COUNT - 1U : s_tab - 1U;
-            s_sel = -1;
+            step_tab(-1);
             break;
         case KEY_RIGHT: case KEY_TAB:
-            s_tab = (s_tab + 1U) % TAB_COUNT;
-            s_sel = -1;
+            step_tab(1);
             break;
         case KEY_UP:   move_sel(-1); break;
         case KEY_DOWN: move_sel(1); break;

@@ -15,6 +15,6 @@ extern const console_cmd_t g_console_ext[];
 extern const size_t        g_console_ext_count;
 
 /** @brief Script'in açıklama bilgisini kodu değiştirmeden kaydeder. */
-app_err_t console_script_resave(const script_meta_t *m, const char *desc);
+app_err_t console_script_resave(const script_meta_t *m, const char *desc, bool autorun);
 
 #endif /* CONSOLE_CMDS_H */
