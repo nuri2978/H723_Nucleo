@@ -6,8 +6,8 @@
 #include <stdlib.h>
 
 #include "test_main.h"
-#include "crc32.h"
-#include "ymodem.h"
+#include "boot/crc32.h"
+#include "boot/ymodem.h"
 
 #define MAX_PKTS 16
 

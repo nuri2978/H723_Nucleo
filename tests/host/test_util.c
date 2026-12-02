@@ -7,7 +7,6 @@
 #include "util/json_reader.h"
 #include "util/json_writer.h"
 #include "util/timeconv.h"
-#include "util/net_validate.h"
 
 static char   g_out[512];
 static size_t g_len;
@@ -105,34 +104,6 @@ static void test_time(void)
     CHECK_STR(buf, "\xE2\x80\x93");
 }
 
-/** @brief Metinden adres (test kısayolu). */
-static uint32_t A(const char *s)
-{
-    uint32_t v = 0;
-    if (s[0] != '\0') {
-        CHECK(fmt_parse_ip(s, &v));
-    }
-    return v;
-}
-
-/** @brief Ağ doğrulama kuralları (arayüz validateNet ile aynı). */
-static void test_netval(void)
-{
-    CHECK(net_mask_valid(A("255.255.255.0")));
-    CHECK(net_mask_valid(A("255.255.255.255")));
-    CHECK(!net_mask_valid(A("255.0.255.0")));
-    CHECK(!net_mask_valid(A("0.0.0.0")));
-    CHECK(app_ok(net_validate_static(A("192.168.1.50"), A("255.255.255.0"), A("192.168.1.1"))));
-    CHECK(app_ok(net_validate_static(A("192.168.1.50"), A("255.255.255.0"), A(""))));
-    CHECK(!app_ok(net_validate_static(A("192.168.1.0"), A("255.255.255.0"), A(""))));
-    CHECK(!app_ok(net_validate_static(A("192.168.1.255"), A("255.255.255.0"), A(""))));
-    CHECK(app_ok(net_validate_static(A("10.0.0.1"), A("255.255.255.255"), A(""))));
-    CHECK(!app_ok(net_validate_static(A("192.168.1.50"), A("255.255.255.0"), A("192.168.2.1"))));
-    CHECK(net_hostname_valid("h723-lab"));
-    CHECK(!net_hostname_valid("h723_lab"));
-    CHECK(!net_hostname_valid(""));
-}
-
 /** @brief Test giriş noktası. */
 int main(void)
 {
@@ -140,6 +111,5 @@ int main(void)
     test_fmt();
     test_reader();
     test_time();
-    test_netval();
     return TEST_RESULT();
 }

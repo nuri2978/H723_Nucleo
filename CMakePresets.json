@@ -8,18 +8,21 @@
       "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
       "binaryDir": "${sourceDir}/build/${presetName}"
     },
-    { "name": "debug",   "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" } },
-    { "name": "release", "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" } },
     {
-      "name": "release-bl",
+      "name": "stm32h7",
       "inherits": "base",
-      "displayName": "Release (bootloader arkasında, 0x08020000)",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "H723_WITH_BOOTLOADER": "ON" }
+      "displayName": "STM32H7 (NUCLEO-H723ZG)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "PORT": "stm32h7" }
+    },
+    {
+      "name": "stm32h7-debug",
+      "inherits": "base",
+      "displayName": "STM32H7 debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "PORT": "stm32h7" }
     }
   ],
   "buildPresets": [
-    { "name": "debug",      "configurePreset": "debug" },
-    { "name": "release",    "configurePreset": "release" },
-    { "name": "release-bl", "configurePreset": "release-bl" }
+    { "name": "stm32h7",       "configurePreset": "stm32h7" },
+    { "name": "stm32h7-debug", "configurePreset": "stm32h7-debug" }
   ]
 }

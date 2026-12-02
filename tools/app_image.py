@@ -19,7 +19,7 @@ import zlib
 from pathlib import Path
 
 HDR_OFFSET = 0x400
-HDR_MAGIC = 0x33323748          # "H723"
+HDR_MAGIC = 0x31505041          # "APP1" (core/boot/app_header.h)
 FLAG_NO_CRC = 0x1
 CRC_OFFSET = HDR_OFFSET + 12
 
